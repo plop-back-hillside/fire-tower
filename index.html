@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="theme-color" content="#000000">
 <title>Fire Tower</title>
-<meta name="claude:search" content="A retro 8-bit arcade game with NES-style graphics, chiptune sound effects and three original chiptune songs: swamp rock, a dark metal grind and a looming slow burn. A forest ranger on a fire lookout tower dodges fireballs from a spreading forest fire, double-jumps with a heel click, ducks, and blasts buckshot from a ten-shell shotgun at a bear, an eagle, a wolverine, wolves, rattlesnakes, a rabid marmot, a moose with flaming antlers, a mountain lion and a psychic sasquatch, earns a parachute, kicks fuel drums into chain-reaction explosions, grabs first aid, radios in a water-bombing plane, and escapes to a rescue truck. Plays with arrow keys, space, X, P and M for music, or on-screen buttons on a phone.">
+<meta name="claude:search" content="A retro arcade game with 16-bit pixel art in the flat, cinematic style of Another World, chiptune sound effects and three original chiptune songs: swamp rock, a dark metal grind and a looming slow burn. A forest ranger on a fire lookout tower dodges fireballs from a spreading forest fire, double-jumps with a heel click, ducks, and blasts buckshot from a ten-shell shotgun at a bear, an eagle, a wolverine, wolves, rattlesnakes, a rabid marmot, a moose with flaming antlers, a mountain lion and a psychic sasquatch, earns a parachute, kicks fuel drums into chain-reaction explosions, grabs first aid, radios in a water-bombing plane, and escapes to a rescue truck. Plays with arrow keys, space, X, P and M for music, or on-screen buttons on a phone.">
 <style>
   html, body {
     margin: 0; height: 100%; background: #000; overflow: hidden;
@@ -93,15 +93,27 @@ const TICK = 1000 / 18.2;              // the PC's timer interrupt rate
 const TICKS_PER_SEC = 18.2, TICKS_PER_MIN = 18.2 * 60;
 // Colours from the NES's palette. CYAN and MAGENTA keep their old names for
 // the HUD's light blue and red.
+// A 16-bit palette after Another World: muted, cinematic, cold shadows and hot fire.
 const NES_COLOURS = {
-  BLACK: '000000', CYAN: '3CBCFC', MAGENTA: 'F83800', WHITE: 'FCFCFC', YELLOW: 'F8B800', ORANGE: 'E45C10',
-  DRED: 'A81000', PALEY: 'FCE0A8', DGREEN: '005800', GREEN: '00A800', LGREEN: '58D854', PINE: '004058',
-  PINE_EDGE: '008888', DBROWN: '503000', BROWN: 'AC7C00', TAN: 'F8D878', SKIN: 'FCBCB0', GREY: '7C7C7C',
-  LGREY: 'BCBCBC', DGREY: '444444', BRICK: '881400', RUST: 'C84C0C', BLUE: '0058F8', PURPLE: '6844FC',
-  SKY1: '0C0C48', SKY2: '201860', SKY3: '440C5C', SKY4: '6C0C3C', SKY5: '941C1C', MTN: '1C0C30', MTN_EDGE: '3C1C50',
-  DIRT: '3C2400', PINK: 'F878F8',
-  SET1: '4428BC', SET2: '940084', SET3: 'D82800', SET4: 'F87858', SET5: 'FCA044'
+  BLACK: '06080E', CYAN: '6AA8C0', MAGENTA: 'D0401C', WHITE: 'E8E6DC', YELLOW: 'F0B444', ORANGE: 'D86A24',
+  DRED: '7E1C12', PALEY: 'F2DCAC', DGREEN: '16281E', GREEN: '2A4632', LGREEN: '4A7050', PINE: '0E1C2A',
+  PINE_EDGE: '22384A', DBROWN: '34221A', BROWN: '6E4C32', TAN: 'C4A074', SKIN: 'D6A07E', GREY: '646C76',
+  LGREY: 'A6AEB6', DGREY: '2C333C', BRICK: '50281E', RUST: '864028', BLUE: '2E5A96', PURPLE: '54488A',
+  SKY1: '0A0E22', SKY2: '121A34', SKY3: '1C2440', SKY4: '32223C', SKY5: '52262C', MTN: '0E1624', MTN_EDGE: '1A2638',
+  DIRT: '181610', PINK: 'B87890',
+  SET1: '262850', SET2: '582C58', SET3: '9C3C30', SET4: 'CC6C50', SET5: 'E6A060',
+  // facets of the hills: lit and shadowed, near and far, by night and at sunset
+  FAR_LIT: '26324E', FAR_DARK: '18203A', NEAR_LIT: '18223A', NEAR_DARK: '0E1426',
+  DUSK_FAR_LIT: '9A4E62', DUSK_FAR_DARK: '663054', DUSK_NEAR_LIT: '4E2C4C', DUSK_NEAR_DARK: '2E1C36',
+  TRUNK_LIT: '4A3426', LEAF_LIT: '3A5A40', LEAF_DARK: '1C3024', FARLEAF_LIT: '2A4252', FARLEAF_DARK: '142232'
 };
+// Smooth sky gradients, sixteen steps each, the way 16-bit machines did it.
+const mix = (a, b, f) => [0, 8, 16].reduce((v, sh) => v | Math.round(((parseInt(a, 16) >> sh) & 255) * (1 - f) + ((parseInt(b, 16) >> sh) & 255) * f) << sh, 0).toString(16).padStart(6, '0');
+const NIGHT_STOPS = ['04060E', '0C1228', '1A2040', '3A2440', '6A2E2C'], DUSK_STOPS = ['1E2048', '4A2A5A', '9A3C46', 'D2684A', 'EEAA62'];
+for (let i = 0; i < 16; i++) for (const [name, stops] of [['NIGHT', NIGHT_STOPS], ['DUSK', DUSK_STOPS]]) {
+  const f = i / 15 * (stops.length - 1), k = Math.min(stops.length - 2, Math.floor(f));
+  NES_COLOURS[name + i] = mix(stops[k], stops[k + 1], f - k);
+}
 const COLOUR_NAMES = Object.keys(NES_COLOURS);
 const PALETTE = COLOUR_NAMES.map(n => {             // as ABGR words for the pixel buffer
   const v = parseInt(NES_COLOURS[n], 16);
@@ -112,6 +124,10 @@ const [BLACK, CYAN, MAGENTA, WHITE, YELLOW, ORANGE, DRED, PALEY, DGREEN, GREEN, 
   MTN, MTN_EDGE, DIRT, PINK] = COLOUR_NAMES.map((_, i) => i);
 const RED = MAGENTA;
 const [SET1, SET2, SET3, SET4, SET5] = ['SET1', 'SET2', 'SET3', 'SET4', 'SET5'].map(n => COLOUR_NAMES.indexOf(n));
+const C = n => COLOUR_NAMES.indexOf(n);
+const [FAR_LIT, FAR_DARK, NEAR_LIT, NEAR_DARK, DUSK_FAR_LIT, DUSK_FAR_DARK, DUSK_NEAR_LIT, DUSK_NEAR_DARK, TRUNK_LIT, LEAF_LIT, LEAF_DARK, FARLEAF_LIT, FARLEAF_DARK] =
+  ['FAR_LIT', 'FAR_DARK', 'NEAR_LIT', 'NEAR_DARK', 'DUSK_FAR_LIT', 'DUSK_FAR_DARK', 'DUSK_NEAR_LIT', 'DUSK_NEAR_DARK', 'TRUNK_LIT', 'LEAF_LIT', 'LEAF_DARK', 'FARLEAF_LIT', 'FARLEAF_DARK'].map(C);
+const NIGHT = [...Array(16)].map((_, i) => C('NIGHT' + i)), DUSK = [...Array(16)].map((_, i) => C('DUSK' + i));
 
 const TOWER_X = 160;
 const ROOF_Y = 38, ROOF_HALF = 23;
@@ -418,7 +434,7 @@ function drawTree(t) {
   const burning = treeBurning(t);
   const charred = t.litAt !== null && clock - t.litAt >= BURN_TICKS * 0.7;
   // Far trees are cold blue-green; near trees green, lit from the right by the fire.
-  const fill = solid ? DGREEN : PINE, edge = solid ? GREEN : PINE_EDGE, shine = solid ? LGREEN : PINE_EDGE;
+  const dark = solid ? LEAF_DARK : FARLEAF_DARK, lit = solid ? LEAF_LIT : FARLEAF_LIT;
 
   if (charred) {                       // a bare black snag with stubby branches and glowing embers
     line(x, base - 1, x, top + h * 0.3, DGREY);
@@ -429,18 +445,16 @@ function drawTree(t) {
     }
     if (Math.random() < 0.3) plot(x + (Math.random() < 0.5 ? 0 : 1), top + h * (0.4 + Math.random() * 0.5), Math.random() < 0.5 ? RED : ORANGE);
   } else {
-    rect(x - 1, base - trunk, 2, trunk, solid ? BROWN : DBROWN);
-    plot(x, base - trunk, DBROWN);
+    rect(x - 1, base - trunk, 1, trunk, DBROWN);
+    rect(x, base - trunk, 1, trunk, solid ? TRUNK_LIT : DBROWN);
     for (let j = 0; j < leaf; j++) {
       const tier = Math.floor(j * tiers / leaf);
       const within = j * tiers / leaf - tier;
       const half = Math.round(tier * h * 0.05 + within * h * 0.17);
       const brim = within + tiers / leaf >= 1;
       for (let i = -half; i <= half; i++) {
-        let c = fill;
-        if (Math.abs(i) >= half || brim) c = i > 0 ? shine : edge;
-        else if (solid && i > 0 && (i + j * 3) % 5 === 0) c = edge;
-        else if (solid && i < 0 && (i - j * 2) % 7 === 0) c = BLACK;
+        let c = i > 0 ? lit : dark;
+        if (brim && i < 0 && solid) c = LEAF_DARK;
         if (burning && Math.random() < 0.75) c = Math.random() < 0.8 ? flicker() : DRED;
         plot(x + i, top + j, c);
       }
@@ -463,16 +477,10 @@ function drawTree(t) {
 function drawStatic(sunset = false) {
   // Night sky, banded and dithered the NES way, glowing red low down from the fire;
   // or, for the title, a quiet sunset.
-  const bands = sunset ? [[0, SET1], [24, SET2], [52, SET3], [80, SET4], [104, SET5]]
-                       : [[0, BLACK], [26, SKY1], [52, SKY2], [78, SKY3], [104, SKY4], [128, SKY5]];
+  const grad = sunset ? DUSK : NIGHT, horizon = GROUND_Y - 30;
   for (let y = 0; y < GROUND_Y + 8; y++) {
-    let b = 0;
-    while (b + 1 < bands.length && y >= bands[b + 1][0]) b++;
-    const next = bands[b + 1];
-    for (let x = 0; x < W; x++) {
-      const dither = next && y >= next[0] - 6 && (x + y) % 2 === 0 && y >= next[0] - 6 + ((x >> 1) % 2) * 3;
-      plot(x, y, dither ? next[1] : bands[b][1]);
-    }
+    const c = grad[Math.min(15, Math.floor(16 * y / horizon))];
+    for (let x = 0; x < W; x++) plot(x, y, c);
   }
   if (sunset) {                            // the sun, low over the hills, striped the old way
     const sx = 246, sy = 104;
@@ -492,20 +500,29 @@ function drawStatic(sunset = false) {
     const d = dx * dx + dy * dy;
     if (d <= 64) plot(mx + dx, my + dy, d > 49 ? TAN : (dx - 2) * (dx - 2) + (dy + 1) * (dy + 1) < 5 || (dx + 3) * (dx + 3) + (dy - 3) * (dy - 3) < 3 ? TAN : PALEY);
   }
-  // Two ranges of mountains, the far one lit along its ridge.
-  for (const [base, amp, col, rim, seedShift] of sunset ? [[112, 34, SET2, SET4, 0.7], [132, 22, MTN_EDGE, SET3, 2.1]]
-                                                         : [[112, 34, MTN_EDGE, SKY3, 0.7], [132, 22, MTN, MTN_EDGE, 2.1]]) {
-    for (let x = 0; x < W; x++) {
-      const ridge = Math.round(base - amp * (0.55 + 0.25 * Math.sin(x / 23 + seedShift) + 0.15 * Math.sin(x / 9 + seedShift * 3) + 0.05 * Math.sin(x / 3.7)));
-      plot(x, ridge, rim);
-      for (let y = ridge + 1; y < GROUND_Y + 8; y++) plot(x, y, col);
+  // Two ranges of hills cut in flat facets, as if from polygons: lit faces and shadowed faces.
+  const ranges = sunset ? [[112, 34, DUSK_FAR_LIT, DUSK_FAR_DARK, 0.7], [134, 22, DUSK_NEAR_LIT, DUSK_NEAR_DARK, 2.1]]
+                        : [[112, 34, FAR_LIT, FAR_DARK, 0.7], [134, 22, NEAR_LIT, NEAR_DARK, 2.1]];
+  for (const [base, amp, lit, dark, seedShift] of ranges) {
+    const pts = [];
+    for (let x = -30, k = 0; x < W + 60; k++) {
+      pts.push([x, Math.round(base - amp * (0.35 + 0.6 * Math.abs(Math.sin(k * 1.7 + seedShift * 3))) * (k % 2 ? 1 : 0.45))]);
+      x += 22 + Math.round(18 * Math.abs(Math.sin(k * 2.3 + seedShift)));
+    }
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [x0, y0] = pts[i], [x1, y1] = pts[i + 1];
+      for (let x = Math.max(0, x0); x < Math.min(W, x1); x++) {
+        const ridge = Math.round(y0 + (y1 - y0) * (x - x0) / (x1 - x0));
+        const face = y1 > y0 ? lit : dark;                  // faces sloping down to the right catch the light
+        for (let y = ridge; y < GROUND_Y + 8; y++) plot(x, y, y > ridge + (amp * 0.9) ? dark : face);
+      }
     }
   }
   // Grass on top, then dirt down to the status bar.
   for (let x = 0; x < W; x++) {
     plot(x, ground[x], GREEN);
     plot(x, ground[x] + 1, DGREEN);
-    for (let y = ground[x] + 2; y < (sunset ? H : STATUS_Y); y++) plot(x, y, (x * 7 + y * 13) % 11 === 0 ? DBROWN : (x * 3 + y * 5) % 17 === 0 ? BROWN : DIRT);
+    for (let y = ground[x] + 2; y < (sunset ? H : STATUS_Y); y++) plot(x, y, y - ground[x] < 4 ? DBROWN : (y + (x >> 4)) % 7 === 0 ? DBROWN : DIRT);
   }
 
   // Tower: timber legs and cross-bracing, a steel ladder up the middle.
@@ -1674,7 +1691,7 @@ function updateBeast(a) {
   const free = a.stun <= 0 && a.windup <= 0;
   a.moving = false;
   const step = (dir, speed) => { a.facing = dir; a.x += dir * speed; a.moving = true; };
-  const keep = S.keep ?? Math.max(4, S.reach - 3);
+  const keep = S.keep ?? (S.attack === 'charge' ? 40 : Math.max(4, (S.reach ?? 12) - 3));   // chargers have no reach
 
   if (a.state === 'enter') {
     // Fearless: straight through burning trees to a tower leg, or after the ranger if they're down here.
@@ -2421,8 +2438,11 @@ function onFoot(move, floorY, overFloor, down) {
       p.chuteArmed = false;
       speaker.land();
     }
-  } else if (!overFloor(p.x)) {
-    return 'fell';
+  } else {
+    if (!overFloor(p.x)) return 'fell';
+    const f = floorY(p.x);                // follow the ground; off a drop, gravity takes over
+    if (f > p.y + 1) { p.air = true; p.vy = 0; p.jumps = 1; }
+    else p.y = f;
   }
 }
 
@@ -2609,8 +2629,8 @@ function tick() {
   if (truck) {
     truck.t++;
     if (truck.state === 'driving') {
-      truck.x += 2.5;
-      if (truck.t % 3 === 0) speaker.engine();
+      truck.x += 1.4;
+      if (truck.t % 4 === 0) speaker.engine();
       if (truck.x >= PARK_X) {
         truck.x = PARK_X;
         truck.state = 'parked';
@@ -2910,25 +2930,46 @@ function drawTowerFire(f) {
 }
 
 function drawTruck(tr) {
-  const x = Math.round(tr.x), g = GROUND_Y;
-  rect(x - 15, g - 10, 18, 6, RED);                            // bed
-  line(x - 15, g - 11, x + 2, g - 11, LGREY);
-  line(x - 15, g - 7, x + 2, g - 7, WHITE);                    // stripe
-  rect(x - 13, g - 13, 3, 3, GREY);                            // ladder turntable
-  rect(x + 3, g - 15, 12, 11, RED);                            // cab
-  line(x + 3, g - 15, x + 14, g - 15, ORANGE);
-  rect(x + 5, g - 14, 7, 4, CYAN);                             // windscreen
-  plot(x + 6, g - 13, WHITE);
-  line(x + 3, g - 7, x + 14, g - 7, WHITE);
-  rect(x + 14, g - 9, 2, 2, PALEY);                            // headlight
-  rect(x + 13, g - 5, 3, 1, LGREY);                            // bumper
-  const flash = tr.state !== 'leaving' && tr.t & 2;
-  rect(x + 5, g - 17, 3, 2, flash ? RED : DRED);               // light bar
-  rect(x + 8, g - 17, 3, 2, flash ? BLUE : CYAN);
-  for (const wx of [x - 10, x + 9]) {                          // wheels
-    rect(wx - 2, g - 4, 5, 4, BLACK);
-    rect(wx - 1, g - 3, 3, 2, GREY);
-    plot(wx, g - 2, LGREY);
+  // A white pickup. Each wheel rides the ground; the body sits between them, rocking on its springs.
+  const x = Math.round(tr.x), rear = x - 11, front = x + 11;
+  const moving = tr.state !== 'parked';
+  const bounce = moving ? Math.round(Math.sin(tr.t * 0.9) * 0.8 + Math.sin(tr.t * 0.37) * 0.6) : 0;
+  const gr = groundAt(rear), gf = groundAt(front);
+  const base = dx => Math.round(gr + (gf - gr) * (dx + 11) / 22) - 4 + bounce;   // underside of the body at x + dx
+  const col = (dx, y0, y1, c) => { const b = base(dx); for (let y = y0; y <= y1; y++) plot(x + dx, b - y, c); };
+  for (let dx = -17; dx <= 17; dx++) {
+    if (dx <= -1) {                                      // the bed: low sides, open top
+      col(dx, 0, 4, dx === -17 ? LGREY : WHITE);
+      col(dx, 1, 1, LGREY);
+      if (dx > -17 && dx < -2) col(dx, 5, 5, DGREY);       // the inside of the far wall
+    } else if (dx <= 9) {                                // the cab
+      col(dx, 0, 4, WHITE);
+      col(dx, 1, 1, LGREY);
+      if (dx >= 1 && dx <= 8) col(dx, 5, 9 - Math.max(0, dx - 6), dx === 4 ? WHITE : dx > 4 ? PINE_EDGE : PINE);   // windows, the windscreen raked
+      col(dx, 10 - Math.max(0, dx - 6), 10 - Math.max(0, dx - 6), WHITE);
+      if (dx === 0) col(dx, 5, 10, WHITE);
+    } else {                                             // the hood, sloping down to the grille
+      col(dx, 0, dx >= 16 ? 3 : 5, WHITE);
+      col(dx, 1, 1, LGREY);
+    }
+  }
+  col(17, 0, 3, LGREY);                                  // grille, headlight, bumper
+  col(18, 0, 1, GREY);
+  plot(x + 17, base(17) - 3, PALEY);
+  col(-18, 0, 1, GREY);
+  plot(x - 17, base(-17) - 2, RED);                     // tail light
+  for (let dx = 2; dx <= 6; dx++) plot(x + dx, base(dx) - 2, GREEN);   // a forest-service stripe on the door
+  const flash = tr.state !== 'leaving' && tr.t & 2;    // a little light bar on the cab roof
+  plot(x + 2, base(2) - 11, flash ? RED : DRED);
+  plot(x + 3, base(3) - 11, flash ? RED : DRED);
+  plot(x + 5, base(5) - 11, flash ? CYAN : BLUE);
+  plot(x + 6, base(6) - 11, flash ? CYAN : BLUE);
+  for (const [wx, g] of [[rear, gr], [front, gf]]) {   // wheels, on the ground beneath them
+    rect(wx - 3, g - 5, 7, 5, BLACK);
+    rect(wx - 2, g - 6, 5, 1, BLACK);
+    rect(wx - 1, g - 4, 3, 2, GREY);
+    plot(wx, g - 3, LGREY);
+    if (moving && tr.t % 4 < 2) plot(wx - 4, g - 1, DIRT);      // dust kicked up
   }
 }
 
@@ -3159,11 +3200,16 @@ function drawDrum(d) {
 
 function drawDrop(s) {
   const x = Math.round(s.x), y = Math.round(s.y);
-  if (s.chute) {
-    for (let i = -5; i <= 5; i++) plot(x + i, y - 13 + (Math.abs(i) > 3 ? 1 : 0), Math.floor((i + 5) / 2) % 2 ? WHITE : (s.kind === 'aid' ? RED : s.kind === 'radio' ? BLUE : s.kind === 'ammo' ? GREEN : ORANGE));
-    for (let i = -4; i <= 4; i++) plot(x + i, y - 14, WHITE);
-    line(x - 5, y - 12, x - 2, y - 6, LGREY);
-    line(x + 5, y - 12, x + 2, y - 6, LGREY);
+  if (s.chute) {                                  // a domed canopy in gores, shaded on the left, on four lines
+    const hue = s.kind === 'aid' ? RED : s.kind === 'radio' ? BLUE : s.kind === 'ammo' ? GREEN : ORANGE;
+    const sway = Math.round(Math.sin((s.t || 0) / 7));
+    const cx = x + sway, top = y - 18;
+    for (let i = -7; i <= 7; i++) {
+      const h = Math.round(Math.sqrt(1 - (i / 7.6) ** 2) * 5);
+      const gore = Math.floor((i + 7) / 3) % 2 ? WHITE : hue;
+      for (let j = 0; j <= h; j++) plot(cx + i, top + 5 - j, j === 0 ? (gore === WHITE ? LGREY : DRED) : i < -3 && gore === WHITE ? LGREY : gore);
+    }
+    for (const [a, b] of [[-7, -3], [-3, -1], [3, 1], [7, 3]]) line(cx + a, top + 6, x + b, y - 6, LGREY);
   }
   if (s.kind === 'drum') { drawDrum({ x: s.x, y: s.y, fuse: s.lit ? 15 : 0, spin: 0 }); return; }
   if (s.kind === 'ammo') { if (!(s.landed && s.life < 4 * TICKS_PER_SEC && s.t & 2)) drawAmmo(x, y); return; }
