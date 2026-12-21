@@ -1082,9 +1082,9 @@ const music = {
 // leaves a tap, so a press shorter than one tick still counts.
 const keyHeld = { left: false, right: false, up: false, down: false };
 const touchHeld = { left: false, right: false, up: false, down: false, jump: false, chute: false, knife: false, music: false };
-const tapped = { start: false, left: false, right: false, up: false, down: false, jump: false, chute: false, knife: false, music: false };
+const tapped = { help: false, start: false, left: false, right: false, up: false, down: false, jump: false, chute: false, knife: false, music: false, help: false };
 const KEYS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Space: 'jump', Enter: 'jump',
-               KeyP: 'chute', KeyX: 'knife', KeyK: 'knife', KeyM: 'music' };
+               KeyP: 'chute', KeyX: 'knife', KeyK: 'knife', KeyM: 'music', KeyH: 'help' };
 
 addEventListener('keydown', e => {
   const key = KEYS[e.code];
@@ -1096,7 +1096,14 @@ addEventListener('keydown', e => {
   tapped[key] = true;
   if (key in keyHeld) keyHeld[key] = true;
 });
-canvas.addEventListener('pointerdown', () => { speaker.wake(); if (title) tapped.start = true; });
+canvas.addEventListener('pointerdown', e => {
+  speaker.wake();
+  const box = canvas.getBoundingClientRect();
+  const x = (e.clientX - box.left) * W / box.width, y = (e.clientY - box.top) * H / box.height;
+  if (x < HELP_BTN.w + 6 && y < HELP_BTN.h + 6) tapped.help = true;     // the H in the corner
+  else if (title && !paused) tapped.start = true;
+  else if (paused) tapped.help = true;                                  // a tap anywhere goes back
+});
 addEventListener('keyup', e => {
   const key = KEYS[e.code];
   if (key in keyHeld) keyHeld[key] = false;
@@ -1154,6 +1161,32 @@ let lastHarm = { src: 'fall', at: -999 };
 function noteHarm(src) { harm[src] = (harm[src] || 0) + 1; lastHarm = { src, at: player.age }; }
 let level = 1, falls = 0, started = false;
 let title = true, titleT = 0, puffs = [];
+let paused = false;
+const HELP_BTN = { x: 3, y: 3, w: 11, h: 13 };
+function drawHelpButton() {                 // an underlined H, top left
+  rect(HELP_BTN.x, HELP_BTN.y, HELP_BTN.w, HELP_BTN.h, BLACK);
+  text('H', HELP_BTN.x + 3, HELP_BTN.y + 2, paused ? YELLOW : WHITE);
+  line(HELP_BTN.x + 2, HELP_BTN.y + 10, HELP_BTN.x + 8, HELP_BTN.y + 10, paused ? YELLOW : WHITE);
+}
+function drawHelp() {
+  rect(14, 18, W - 28, 152, BLACK);
+  for (const [x0, y0, x1, y1] of [[14, 18, W - 15, 18], [14, 169, W - 15, 169], [14, 18, 14, 169], [W - 15, 18, W - 15, 169]]) line(x0, y0, x1, y1, CYAN);
+  const rows = [
+    ['PAUSED', YELLOW],
+    [isTouch ? '< > WALK  V DUCK  JUMP, X2 HEEL CLICK' : '< > WALK  V DUCK  SPACE JUMP, X2 HEEL CLICK', WHITE],
+    [isTouch ? 'SHOOT. HOLD ^ OR V TO AIM UP OR DOWN' : 'X SHOOT. HOLD ^ OR V TO AIM UP OR DOWN', WHITE],
+    [isTouch ? 'CHUTE ANY TIME IN THE AIR. ENDLESS CHUTES' : 'P PULLS A CHUTE IN THE AIR. ENDLESS CHUTES', CYAN],
+    ['^ V ON THE LADDER: UP AND DOWN AS YOU PLEASE', CYAN],
+    ['GET DOWN, THEN REACH THE TRUCK WHEN IT COMES', CYAN],
+    ['KICK FUEL DRUMS. SHOOT OR BURN THEM TO BLOW', ORANGE],
+    ['FIRST AID HEALS. RADIO CALLS A WATER PLANE', PINK],
+    ['AMMO DROPS IN WHEN YOU ARE DOWN TO 3 SHELLS', PINK],
+    ['FOUR HEARTS. DUCK AND JUMP THE BEASTS', WHITE],
+    [isTouch ? 'TAP THE NOTE FOR MUSIC ON/OFF' : 'M MUSIC ON/OFF', YELLOW],
+    [isTouch ? 'TAP TO GO BACK' : 'H TO GO BACK', YELLOW]
+  ];
+  rows.forEach(([str, c], i) => text(str, (W - (str.length * 6 - 1)) >> 1, 26 + i * 12, c));
+}
 // Up, up, down, down, right, right, left, left: no damage and endless shells.
 let god = false, codeSeq = '';
 function codeKey(k) {
@@ -1199,8 +1232,7 @@ function respawn() {
   clock = 0;
   lit = 0;
   cleared = 0;
-  banner = { text: 'LEVEL ' + level + (LEVEL_INTROS[level] ? ' - ' + LEVEL_INTROS[level] : bossLevel() ? ' - BOSS' : ''),
-             c: bossLevel() ? RED : WHITE, ticks: 90, sub: levelName() };
+  banner = { text: levelName(), c: YELLOW, ticks: 70 };
   for (const t of trees) t.litAt = null;
   // The fire starts at the far edges and closes in on the tower, roughly.
   igniteOrder = trees.map(t => ({ t, d: Math.abs(t.x - TOWER_X) + Math.random() * 70 }))
@@ -1439,8 +1471,6 @@ const NEW_ANIMALS = {
   7: [['marmot', 3], ['moose', 3]],
   8: [['lion', 3]]
 };
-const LEVEL_INTROS = { 2: 'WATCH THE SKIES', 3: 'BOSS: SASQUATCH', 4: 'BEARS AND WOLVERINES', 5: 'WOLVES AND SNAKES',
-  6: 'BOSS: TWO SASQUATCH', 7: 'MARMOTS AND A MOOSE', 8: 'MOUNTAIN LIONS', 9: 'BOSS: THREE SASQUATCH', 10: 'THE WHOLE FOREST' };
 let rosterFor = { level: 0, list: [] };
 const UNLOCKS = { eagle: 2, bear: 4, wolverine: 4, wolf: 5, snake: 5, marmot: 7, moose: 7, lion: 8 };
 const bossLevel = () => level % 3 === 0;
@@ -2498,23 +2528,24 @@ function drawTitle() {
     rect(q.x - (q.size >> 1), q.y, q.size, q.size, c);
   }
   drawLogo();
-  // Every so often, the controls.
-  if (titleT % 300 > 170) {
-    centered(isTouch ? '< > WALK  V DUCK  JUMP X2  SHOOT' : '< > WALK  V DUCK  SPACE JUMP X2', 74, WHITE);
-    centered(isTouch ? 'HOLD ^ OR V TO AIM  10 SHELLS A LEVEL' : 'X SHOOT  HOLD ^ OR V TO AIM  10 SHELLS', 88, WHITE);
-    centered(isTouch ? 'CHUTE ANY TIME IN THE AIR, AS OFTEN AS YOU LIKE' : 'P PULLS A CHUTE ANY TIME IN THE AIR', 102, CYAN);
-    centered('UP AND DOWN THE LADDER TILL THE TRUCK COMES', 116, CYAN);
-    centered('KICK FUEL DRUMS. SHOOT OR BURN THEM TO BLOW', 130, ORANGE);
-    centered('FIRST AID HEALS. RADIO CALLS A WATER PLANE', 144, PINK);
-    centered(isTouch ? 'TAP THE NOTE FOR MUSIC ON/OFF' : 'M MUSIC ON/OFF', 158, YELLOW);
-  }
   if (god) text('GOD MODE', 4, 190, titleT & 8 ? YELLOW : WHITE);
   centered('ENTER', 184, titleT & 8 ? YELLOW : WHITE);
+  drawHelpButton();
+  if (paused) drawHelp();
   for (let i = 0; i < frame.length; i++) pixels[i] = PALETTE[frame[i]];
   ctx.putImageData(image, 0, 0);
 }
 
 function tick() {
+  if (tapped.help) {
+    paused = !paused;
+    speaker.whistle(paused ? 880 : 1175);
+  }
+  if (paused) {
+    if (tapped.music) music.toggle();
+    for (const k in tapped) tapped[k] = false;
+    return;
+  }
   if (title) {
     titleTick();
     for (const k in tapped) tapped[k] = false;
@@ -3233,20 +3264,15 @@ function draw() {
   const [mx, my] = mapPoint(p.x, p.y - 6);
   rect(mx, my - 1, 2, 2, p.state === 'dead' ? RED : WHITE);
 
-  if (!started) {
-    if (banner) {
-      centered(banner.text, 80, banner.c);
-      centered(banner.sub, 94, YELLOW);
-    }
-  } else if (p.state === 'dead' && p.age > RESTART_DELAY) {
+  if (p.state === 'dead' && p.age > RESTART_DELAY) {
     centered(isTouch ? 'TAP JUMP' : 'PRESS SPACE', 92, WHITE);
   } else if (p.state === 'falling' && p.hasChute && p.age > 2) {
     centered(isTouch ? 'PULL! TAP CHUTE' : 'PULL! PRESS P', 92, p.age & 2 ? WHITE : RED);
   } else if (banner) {
-    centered(banner.text, banner.sub ? 80 : 92, banner.c);
-    if (banner.sub) centered(banner.sub, 94, YELLOW);
-    if (banner.sub2) centered(banner.sub2, 108, PINK);
+    centered(banner.text, 92, banner.c);
   }
+  drawHelpButton();
+  if (paused) drawHelp();
 
   if (chuteShown !== p.hasChute) {     // dim the touch CHUTE button until there is one
     chuteShown = p.hasChute;
