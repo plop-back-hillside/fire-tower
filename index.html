@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="theme-color" content="#000000">
 <title>Fire Tower</title>
-<meta name="claude:search" content="A retro 8-bit arcade game with NES-style graphics, chiptune sound effects and three original chiptune songs: swamp rock, a metal grind and a dark slow burn. A forest ranger on a fire lookout tower dodges fireballs from a spreading forest fire, double-jumps with a heel click, ducks, and blasts buckshot from a ten-shell shotgun at a bear, an eagle, a wolverine, wolves, rattlesnakes, a rabid marmot, a moose with flaming antlers, a mountain lion and a psychic sasquatch, earns a parachute, kicks fuel drums into chain-reaction explosions, grabs first aid, radios in a water-bombing plane, and escapes to a rescue truck. Plays with arrow keys, space, X, P and M for music, or on-screen buttons on a phone.">
+<meta name="claude:search" content="A retro 8-bit arcade game with NES-style graphics, chiptune sound effects and three original chiptune songs: swamp rock, a dark metal grind and a looming slow burn. A forest ranger on a fire lookout tower dodges fireballs from a spreading forest fire, double-jumps with a heel click, ducks, and blasts buckshot from a ten-shell shotgun at a bear, an eagle, a wolverine, wolves, rattlesnakes, a rabid marmot, a moose with flaming antlers, a mountain lion and a psychic sasquatch, earns a parachute, kicks fuel drums into chain-reaction explosions, grabs first aid, radios in a water-bombing plane, and escapes to a rescue truck. Plays with arrow keys, space, X, P and M for music, or on-screen buttons on a phone.">
 <style>
   html, body {
     margin: 0; height: 100%; background: #000; overflow: hidden;
@@ -154,9 +154,8 @@ const EAGLE_HEARTS = 3, EAGLE_DIVE = 3.2, EAGLE_HIT = 4;
 const LEAP_GRAVITY = 0.3;
 const LIFT_TICKS = 26, LIFT_DRIFT = 1.3;   // the sasquatch's telekinesis
 
-const TRUCK_SECONDS = 30, TRUCK_DELAY_PER_LEVEL = 5;
+const TRUCK_SECONDS = 35, TRUCK_DELAY_PER_LEVEL = 5;   // there's no ladder on the truck: get down and wait for it
 const PARK_X = TOWER_X - 54;
-const LADDER_TOP = { x: TOWER_X - ROOF_HALF - 2, y: ROOF_Y + 1 };
 const ESCAPED_TICKS = 70;              // celebration before the next level
 
 // ---------------------------------------------------------------- display
@@ -508,9 +507,13 @@ function drawStatic() {
     line(TOWER_X + side * (legSpread(deckY) + w), deckY, TOWER_X + side * (legSpread(GROUND_Y) + w), GROUND_Y,
          (side < 0) === (w === 0) ? DBROWN : TAN);
   }
-  line(TOWER_X - 2, deckY, TOWER_X - 2, GROUND_Y - 1, GREY);
-  line(TOWER_X + 2, deckY, TOWER_X + 2, GROUND_Y - 1, GREY);
-  for (let y = deckY + 3; y < GROUND_Y; y += 4) line(TOWER_X - 1, y, TOWER_X + 1, y, LGREY);
+  const ladder = () => {                 // from the ground, up the cabin wall, to a hatch in the roof
+    line(TOWER_X - 2, ROOF_Y - 3, TOWER_X - 2, GROUND_Y - 1, GREY);
+    line(TOWER_X + 2, ROOF_Y - 3, TOWER_X + 2, GROUND_Y - 1, GREY);
+    for (let y = ROOF_Y + 3; y < GROUND_Y; y += 4) line(TOWER_X - 1, y, TOWER_X + 1, y, LGREY);
+    plot(TOWER_X - 2, ROOF_Y - 3, LGREY);
+    plot(TOWER_X + 2, ROOF_Y - 3, LGREY);
+  };
   for (const side of [-1, 1]) rect(TOWER_X + side * legSpread(GROUND_Y) - 2, GROUND_Y - 1, 5, 2, GREY);   // footings
 
   // The deck, the cabin with lit windows, and the flat roof the ranger stands on.
@@ -520,7 +523,7 @@ function drawStatic() {
   rect(TOWER_X - 15, ROOF_Y + 3, 31, 18, BRICK);
   for (let y = ROOF_Y + 5; y < ROOF_Y + 21; y += 3) line(TOWER_X - 15, y, TOWER_X + 15, y, RUST);   // siding
   line(TOWER_X + 15, ROOF_Y + 3, TOWER_X + 15, ROOF_Y + 20, DBROWN);
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 3; i += 2) {        // two windows; the ladder runs up between them
     const wx = TOWER_X - 13 + i * 9;
     rect(wx, ROOF_Y + 6, 8, 7, DBROWN);
     rect(wx + 1, ROOF_Y + 7, 6, 5, PALEY);
@@ -528,13 +531,14 @@ function drawStatic() {
     line(wx + 4, ROOF_Y + 7, wx + 4, ROOF_Y + 11, DBROWN);
     line(wx + 1, ROOF_Y + 9, wx + 6, ROOF_Y + 9, DBROWN);
   }
-  rect(TOWER_X - 2, ROOF_Y + 14, 5, 7, DBROWN);                    // door
-  plot(TOWER_X + 1, ROOF_Y + 17, YELLOW);
+  rect(TOWER_X - 3, ROOF_Y + 4, 7, 17, DBROWN);                    // the dark strip behind the ladder
   rect(TOWER_X - ROOF_HALF, ROOF_Y, ROOF_HALF * 2 + 1, 3, GREY);
   line(TOWER_X - ROOF_HALF, ROOF_Y, TOWER_X + ROOF_HALF, ROOF_Y, LGREY);
   line(TOWER_X - ROOF_HALF, ROOF_Y + 2, TOWER_X + ROOF_HALF, ROOF_Y + 2, DGREY);
   line(TOWER_X + 8, ROOF_Y - 1, TOWER_X + 8, ROOF_Y - 7, LGREY);   // the radio aerial
   plot(TOWER_X + 8, ROOF_Y - 8, RED);
+  ladder();
+  rect(TOWER_X - 1, ROOF_Y, 3, 1, BLACK);                          // the hatch
 
   // Status bar: black, with a light blue frame, as NES games had it.
   rect(0, STATUS_Y, W, H - STATUS_Y, BLACK);
@@ -858,21 +862,22 @@ function themeDrums() {
   for (let bar = 0; bar < 16; bar++) out.push(bar % 8 === 7 ? fill : groove);
   return out.join(' ');
 }
-// ---- "Crusher": an original D-minor metal grind at 112 bpm, in the spirit of
-// Doom II's heavier tracks: a bass that pounds on D and drops to C, palm-muted
-// power-chord chugs, a wailing gritty lead, and double-kick drums.
+// ---- "Crusher": an original D-minor metal grind at 100 bpm, in the spirit of
+// Doom II's heavier tracks, pitched dark: a bass that pounds on D and drops to C,
+// leaning on the flat second and the tritone, palm-muted chugs, a low hollow
+// lead that creeps by semitones, and slow double-kick drums.
 const MIDI = n => (typeof n === 'number' ? n : midiOf(n));
 const asTokens = list => list.map(([n, l]) => (n === 'r' ? 'r' : 'm' + MIDI(n)) + ':' + l).join(' ');
-const CRUSH_RIFF = [[0, 1], [0, 1], [0, 2], [12, 2], [0, 1], [0, 1], [3, 2], [0, 2], [5, 2], [3, 2]];       // 16 sixteenths
-const CRUSH_TURN = [[0, 1], [0, 1], [0, 2], [12, 2], [0, 1], [0, 1], [10, 2], [8, 2], [7, 2], [3, 2]];
-// Bar roots: eight bars on D, four on C, then D again with a climb back to the top.
+const CRUSH_RIFF = [[0, 1], [0, 1], [0, 2], [12, 2], [0, 1], [0, 1], [1, 2], [0, 2], [6, 2], [5, 2]];       // 16 sixteenths
+const CRUSH_TURN = [[0, 1], [0, 1], [0, 2], [12, 2], [0, 1], [0, 1], [6, 2], [5, 2], [3, 2], [1, 2]];
+// Bar roots: eight bars on D, four on C, then D again with a creeping turn back to the top.
 const CRUSH_ROOTS = ['D2', 'D2', 'D2', 'D2', 'D2', 'D2', 'D2', 'D2', 'C2', 'C2', 'C2', 'C2', 'D2', 'D2', 'D2', 'D2'];
+const CRUSH_END = [[1, 4], [0, 4], [6, 4], [5, 4]];
 function crushBass() {
   const out = [];
   CRUSH_ROOTS.forEach((root, bar) => {
     const r = midiOf(root);
-    if (bar === 15) { out.push([r + 7, 4], [r + 8, 4], [r + 10, 4], [r + 11, 4]); return; }   // climb into the loop
-    for (const [d, l] of (bar % 2 ? CRUSH_TURN : CRUSH_RIFF)) out.push([r + d, l]);
+    for (const [d, l] of bar === 15 ? CRUSH_END : bar % 2 ? CRUSH_TURN : CRUSH_RIFF) out.push([r + d, l]);
   });
   return asTokens(out);
 }
@@ -880,54 +885,55 @@ function crushChugs() {                    // the power chord's fifth, chugging 
   const out = [];
   CRUSH_ROOTS.forEach((root, bar) => {
     const fifth = midiOf(root) + 19;
-    if (bar === 15) { out.push([fifth + 7, 4], [fifth + 8, 4], [fifth + 10, 4], [fifth + 11, 4]); return; }
+    if (bar === 15) { for (const [d, l] of CRUSH_END) out.push([fifth + d - 7, l]); return; }
     for (const [d, l] of (bar % 2 ? CRUSH_TURN : CRUSH_RIFF)) out.push(d === 0 ? [fifth, l] : ['r', l]);
   });
   return asTokens(out);
 }
 const CRUSH_LEAD = `
-  r:16 r:16 r:16 r:8 A4:2 C5:2 D5:4
-  D5:6 F5:2 E5:4 C5:4   D5:8 A4:8   F5:4 E5:4 D5:4 C5:2 A4:2   D5:12 r:4
-  C5:6 E5:2 G5:4 E5:4   F5:8 E5:4 C5:4   G5:4 F5:4 E5:4 D5:4   C5:8 r:4 C5:2 D5:2
-  A5:6 G5:2 F5:4 E5:4   D5:4 F5:4 A5:8   A#5:4 A5:4 G5:4 F5:4   E5:4 C#5:4 D5:8`;
+  r:16 r:16 r:16 r:16
+  D4:12 Eb4:4   D4:8 C4:4 A3:4   F4:8 Eb4:8   D4:16
+  C4:12 Db4:4   C4:8 G3:8   Eb4:6 D4:2 C4:8   B3:16
+  A4:12 G#4:4   G4:8 F4:8   Eb4:8 D4:4 C#4:4   D4:16`;
 function crushDrums() {
-  const groove = 'K:1 K:1 h:2 S:2 K:1 K:1 K:1 K:1 h:2 S:2 K:1 K:1';
-  const fill = 'K:1 K:1 h:2 S:2 K:1 K:1 S:1 S:1 S:1 S:1 S:1 S:1 S:1 S:1';
+  const groove = 'K:1 K:1 r:2 S:4 K:1 K:1 K:2 S:4';
+  const fill = 'K:1 K:1 r:2 S:4 K:1 K:1 S:2 S:1 S:1 S:2';
   const out = [];
-  for (let bar = 0; bar < 16; bar++) out.push(bar % 4 === 3 ? fill : groove);
+  for (let bar = 0; bar < 16; bar++) out.push(bar % 8 === 7 ? fill : groove);
   return out.join(' ');
 }
 
-// ---- "Traps": an original, moody D-minor piece at 95 bpm in the spirit of
-// Doom II's darker tracks: slow minor arpeggios, a sparse eerie lead over a
-// bass that moves C, G, D and F, and half-time drums.
+// ---- "Traps": an original, looming D-minor piece at 84 bpm in the spirit of
+// Doom II's darker tracks: every chord minor (the roots C, G, D and F the
+// original moves through), a droning bass that sighs a semitone up and back,
+// slow soft arpeggios, a low lead with long held notes, and a heartbeat drum.
 const TRAP_CHORDS = [   // root, then the arpeggio's notes
-  ['C2', 'C4', 'E4', 'G4'], ['C2', 'C4', 'E4', 'G4'], ['G1', 'G3', 'A#3', 'D4'], ['G1', 'G3', 'A#3', 'D4'],
-  ['C2', 'C4', 'E4', 'G4'], ['C2', 'C4', 'E4', 'G4'], ['G1', 'G3', 'A#3', 'D4'], ['D2', 'D4', 'F4', 'A4'],
-  ['F1', 'F3', 'A3', 'C4'], ['F1', 'F3', 'A3', 'C4'], ['C2', 'C4', 'E4', 'G4'], ['C2', 'C4', 'E4', 'G4'],
-  ['G1', 'G3', 'A#3', 'D4'], ['G1', 'G3', 'A#3', 'D4'], ['D2', 'D4', 'F4', 'A4'], ['A1', 'A3', 'C#4', 'E4']
+  ['D2', 'D4', 'F4', 'A4'], ['D2', 'D4', 'F4', 'A4'], ['C2', 'C4', 'Eb4', 'G4'], ['C2', 'C4', 'Eb4', 'G4'],
+  ['G1', 'G3', 'A#3', 'D4'], ['G1', 'G3', 'A#3', 'D4'], ['D2', 'D4', 'F4', 'A4'], ['D2', 'D4', 'F4', 'A4'],
+  ['F1', 'F3', 'Ab3', 'C4'], ['F1', 'F3', 'Ab3', 'C4'], ['C2', 'C4', 'Eb4', 'G4'], ['C2', 'C4', 'Eb4', 'G4'],
+  ['G1', 'G3', 'A#3', 'D4'], ['G1', 'G3', 'A#3', 'C#4'], ['A1', 'A3', 'C#4', 'E4'], ['A1', 'A3', 'C#4', 'E4']
 ];
 function trapBass() {
   const out = [];
   for (const [root] of TRAP_CHORDS) {
     const r = midiOf(root);
-    out.push([r, 3], [r, 3], [r + 12, 2], [r, 4], [r + 7, 2], [r + 10, 2]);
+    out.push([r, 6], [r, 2], [r + 1, 4], [r, 4]);
   }
   return asTokens(out);
 }
 function trapArps() {
   const out = [];
-  for (const [, a, b, c] of TRAP_CHORDS) for (const n of [a, b, c, b, a, c, b, c]) out.push([n, 2]);
+  for (const [, a, b, c] of TRAP_CHORDS) for (const n of [a, c, b, c, a, c, b, c]) out.push([n, 2]);
   return asTokens(out);
 }
 const TRAP_LEAD = `
-  E5:8 D5:4 C5:4   G4:12 r:4   D5:6 C5:2 A#4:4 A4:4   G4:16
-  E5:4 F5:4 G5:8   F5:4 E5:4 C5:8   D5:8 A#4:8   A4:12 r:4
-  A4:4 C5:4 F5:8   E5:4 F5:4 A5:8   G5:6 F5:2 E5:4 C5:4   E5:16
-  A#4:4 D5:4 G5:8   F5:4 D5:4 A#4:8   A4:4 D5:4 F5:8   E5:4 C#5:4 A4:8`;
+  r:16   A4:12 G#4:4   G4:16   Eb4:8 D4:8
+  D4:12 Eb4:4   D4:8 A#3:8   A3:16   r:16
+  Ab4:8 G4:4 F4:4   C5:12 B4:4   C5:8 G4:8   Eb4:16
+  D4:8 F4:8   G4:8 C#4:8   E4:12 F4:4   C#4:16`;
 function trapDrums() {
-  const groove = 'K:4 h:2 h:2 S:4 h:2 K:2';
-  const fill = 'K:4 h:2 h:2 S:2 S:1 S:1 S:2 S:2';
+  const groove = 'K:2 K:2 r:4 S:8';                    // a slow heartbeat
+  const fill = 'K:2 K:2 r:4 S:2 S:2 S:2 S:2';
   const out = [];
   for (let bar = 0; bar < 16; bar++) out.push(bar % 8 === 7 ? fill : groove);
   return out.join(' ');
@@ -939,9 +945,9 @@ const levelSong = () => LEVEL_SONGS[Math.floor((level - 1) / 2) % LEVEL_SONGS.le
 
 const SONGS = {
   theme: { loop: true, tempo: 128, voices: { p1: THEME_LEAD, p2: themeStabs(), tri: themeBass(), noise: themeDrums() } },
-  crusher: { loop: true, tempo: 112, lead: 0.125, stab: { duty: 0.125, len: 0.06, vol: 0.8 },
+  crusher: { loop: true, tempo: 100, lead: 0.5, stab: { duty: 0.125, len: 0.05, vol: 0.6 },
              voices: { p1: CRUSH_LEAD, p2: crushChugs(), tri: crushBass(), noise: crushDrums() } },
-  traps: { loop: true, tempo: 95, lead: 0.5, stab: { duty: 0.25, len: 0.11, vol: 0.45 },
+  traps: { loop: true, tempo: 84, lead: 0.5, stab: { duty: 0.25, len: 0.16, vol: 0.32 },
            voices: { p1: TRAP_LEAD, p2: trapArps(), tri: trapBass(), noise: trapDrums() } },
   escape: { loop: false, tempo: 150, voices: {
     p1: 'C#5:2 E5:2 G#5:2 C#6:6 B5:2 C#6:12',
@@ -1128,7 +1134,7 @@ const ALIVE = ['roof', 'ground', 'falling', 'chute', 'ladder'];
 
 function respawn() {
   player = { state: 'roof', x: TOWER_X, y: ROOF_Y, vx: 0, vy: 0, kx: 0, air: false, jumps: 0, heel: 0,
-             blaze: 0, invulnerable: 0, burns: 0, hasChute: false, chuteArmed: false, exploded: false,
+             blaze: 0, invulnerable: 0, burns: 0, hasChute: true, chuteArmed: false, exploded: false,
              facing: 1, walking: false, age: 0, ladderT: 0, slash: 0, slashCooldown: 0, slashHit: [],
              stab: 'side', duck: false, lift: 0, liftDir: 0, shells: SHELLS };
   bits = [];
@@ -1151,7 +1157,8 @@ function respawn() {
   clock = 0;
   lit = 0;
   cleared = 0;
-  const intro = LEVEL_INTROS[level] ? 'LEVEL ' + level + ' - ' + LEVEL_INTROS[level] : 'LEVEL ' + level;
+  let intro = LEVEL_INTROS[level] ? 'LEVEL ' + level + ' - ' + LEVEL_INTROS[level] : 'LEVEL ' + level;
+  if (level % 3 === 0) intro += ' + SASQUATCH';
   banner = level > 1 ? { text: intro, c: WHITE, ticks: 55 } : null;
   for (const t of trees) t.litAt = null;
   // The fire starts at the far edges and closes in on the tower, roughly.
@@ -1211,6 +1218,28 @@ function explode() {
                 c: debris ? [RED, TAN, GREEN][i % 3 === 0 ? (i / 3) % 3 : 0] : flicker(),
                 size: i % 7 === 0 ? 2 : 1, life: debris ? undefined : 6 + Math.floor(Math.random() * 10) });
   }
+}
+
+const LADDER_GRAB = 3, LADDER_UP = 1.4, LADDER_DOWN = 1.8;
+function grabLadder(y) {
+  const p = player;
+  p.state = 'ladder';
+  p.x = TOWER_X;
+  p.y = y + (y === ROOF_Y ? 1 : -1);
+  p.duck = p.air = false;
+  p.vy = p.kx = 0;
+  p.jumps = 0;
+  speaker.land();
+}
+function openChute() {
+  const p = player;
+  p.state = 'chute';
+  p.age = 0;
+  p.vx = p.kx || 0;
+  p.vy = Math.min(p.vy || 0, 1);
+  p.air = true;
+  p.chuteArmed = false;
+  speaker.chuteOpen();
 }
 
 function startFalling(vx) {
@@ -1300,7 +1329,6 @@ function playerBox() {
 function chuteBox() {                  // canopy, roughly, for fireball hits
   return { x0: player.x - 9, x1: player.x + 9, y0: player.y - 24, y1: player.y - 16 };
 }
-const ladderBase = () => ({ x: truck.x - 6, y: GROUND_Y - 10 });
 
 function escape() {
   player.state = 'escaped';
@@ -1344,14 +1372,14 @@ function struck(dir, power) {
 //   swipe:  claws or teeth at close range       bite:   a low strike; jump it
 //   lunge:  a leap from a distance; duck it      charge: a run across the roof; jump it
 const SPECIES = {
-  bear:      { name: 'THE BEAR', hearts: 10, walk: 0.9, climb: 0.6, roof: 0.6, attack: 'swipe', reach: 10, windup: 6, cool: 28, power: 6, sound: 'roar', color: BROWN },
+  bear:      { name: 'THE BEAR', hearts: 10, walk: 0.9, climb: 0.6, roof: 0.6, attack: 'swipe', reach: 10, windup: 6, cool: 28, power: 6, sound: 'roar', climbs: true, color: BROWN },
   wolverine: { name: 'THE WOLVERINE', hearts: 5, walk: 1.4, climb: 1.1, roof: 1.1, attack: 'swipe', reach: 8, windup: 3, cool: 9, power: 3, stun: 0.4, sound: 'growl', color: TAN },
   wolf:      { name: 'A WOLF', hearts: 4, walk: 1.7, climb: 0.8, roof: 0.9, attack: 'lunge', keep: 22, windup: 7, cool: 30, power: 5, leap: 2.7, sound: 'howl', color: LGREY },
-  snake:     { name: 'A RATTLER', hearts: 1, walk: 0.7, climb: 0.55, roof: 0.6, attack: 'bite', reach: 11, windup: 9, cool: 22, sound: 'rattle', color: TAN },
-  marmot:    { name: 'THE MARMOT', hearts: 3, walk: 1.5, climb: 1.2, roof: 1.3, attack: 'swipe', reach: 7, windup: 2, cool: 7, power: 2.5, hops: true, sound: 'squeak', color: TAN },
+  snake:     { name: 'A RATTLER', hearts: 1, walk: 0.7, climb: 0.55, roof: 0.6, attack: 'bite', reach: 11, windup: 9, cool: 22, sound: 'rattle', climbs: true, color: TAN },
+  marmot:    { name: 'THE MARMOT', hearts: 3, walk: 1.5, climb: 1.2, roof: 1.3, attack: 'swipe', reach: 7, windup: 2, cool: 7, power: 2.5, hops: true, sound: 'squeak', climbs: true, color: TAN },
   moose:     { name: 'THE MOOSE', hearts: 12, walk: 0.7, climb: 0.35, roof: 0.5, attack: 'charge', windup: 12, cool: 40, power: 5, knock: 0.4, fireproof: true, sound: 'bellow', color: BROWN },
-  lion:      { name: 'THE MOUNTAIN LION', hearts: 7, walk: 1.5, climb: 1.0, roof: 0.8, attack: 'lunge', keep: 28, windup: 10, cool: 26, power: 6, leap: 2.7, sound: 'scream', color: TAN },
-  sasquatch: { name: 'SASQUATCH', hearts: 20, walk: 0.7, climb: 0.4, roof: 0.5, attack: 'swipe', reach: 11, windup: 8, cool: 30, power: 7, knock: 0.4, psychic: true, upright: true, sound: 'roar', color: RUST },
+  lion:      { name: 'THE MOUNTAIN LION', hearts: 7, walk: 1.5, climb: 1.0, roof: 0.8, attack: 'lunge', keep: 28, windup: 10, cool: 26, power: 6, leap: 2.7, sound: 'scream', climbs: true, color: TAN },
+  sasquatch: { name: 'SASQUATCH', hearts: 20, walk: 0.7, climb: 0.4, roof: 0.5, attack: 'swipe', reach: 11, windup: 8, cool: 30, power: 7, knock: 0.4, psychic: true, upright: true, sound: 'roar', climbs: true, color: RUST },
   eagle:     { name: 'THE EAGLE', hearts: EAGLE_HEARTS, color: WHITE }
 };
 // Who comes on each level, and how many seconds in: the level's new animal,
@@ -1364,23 +1392,32 @@ const NEW_ANIMALS = {
   6: [['snake', 3], ['snake', 6], ['snake', 9], ['snake', 13]],
   7: [['marmot', 3], ['marmot', 7]],
   8: [['moose', 3]],
-  9: [['lion', 3]],
-  10: [['sasquatch', 3]]
+  9: [['lion', 3]]
 };
 const LEVEL_INTROS = { 2: 'WATCH THE SKIES', 3: 'A BEAR IS COMING', 4: 'WOLVERINE!', 5: 'WOLVES!',
-  6: 'RATTLESNAKES!', 7: 'RABID MARMOTS!', 8: 'THE MOOSE IS ON FIRE', 9: 'MOUNTAIN LION', 10: 'SASQUATCH!' };
+  6: 'RATTLESNAKES!', 7: 'RABID MARMOTS!', 8: 'THE MOOSE IS ON FIRE', 9: 'MOUNTAIN LION', 10: 'THE WHOLE FOREST' };
 let rosterFor = { level: 0, list: [] };
+const UNLOCKS = { eagle: 2, bear: 3, wolverine: 4, wolf: 5, snake: 6, marmot: 7, moose: 8, lion: 9 };
+const sasquatchLevel = () => level % 3 === 0;
 function roster() {
-  if (rosterFor.level !== level) {          // chosen once per level, kept through retries
-    const newest = Math.min(level, 10);
-    const list = [...(NEW_ANIMALS[newest] || [])];
-    const earlier = [];
-    for (let l = 2; l < newest; l++) earlier.push(NEW_ANIMALS[l][0][0]);
-    if (level > 10) earlier.push('sasquatch');
-    if (earlier.length) list.push([earlier[Math.floor(Math.random() * earlier.length)], level >= 6 ? 16 : 12]);
-    const doubled = list.concat(list.map(([kind, at]) => [kind, at + 8]));   // each comes with a second of its kind
-    doubled.sort((a, b) => a[1] - b[1]);
-    rosterFor = { level, list: level < 2 ? [] : doubled };
+  // Chosen once per level, kept through retries. Twice as many animals as before:
+  // half of them the level's new animal, the rest anything met so far, all at random
+  // times until the truck comes. The sasquatch only comes every third level.
+  if (rosterFor.level !== level) {
+    const list = [];
+    if (level >= 2) {
+      const fresh = (NEW_ANIMALS[level] || []).map(([kind]) => kind);
+      const pool = Object.keys(UNLOCKS).filter(k => UNLOCKS[k] <= level);
+      const count = level >= 10 ? 8 + Math.min(8, level - 10) : 4 * (fresh.length + (level >= 3 ? 1 : 0));
+      const until = Math.max(14, truckDue() / TICKS_PER_SEC - 4);
+      for (let i = 0; i < count; i++) {
+        const kind = i < count / 2 && fresh.length ? fresh[i % fresh.length] : pool[Math.floor(Math.random() * pool.length)];
+        list.push([kind, i === 0 ? 3 : 3 + Math.random() * (until - 3)]);
+      }
+    }
+    if (sasquatchLevel()) list.push(['sasquatch', 8 + Math.random() * 10]);
+    list.sort((a, b) => a[1] - b[1]);
+    rosterFor = { level, list };
   }
   return rosterFor.list;
 }
@@ -1553,9 +1590,20 @@ function updateBeast(a) {
       if (free && dist > keep) step(toward, Math.min(S.walk, dist - keep));
       else if (free) a.facing = toward;
     } else {
+      if (!S.climbs) {
+        // Can't climb: prowl back and forth under the tower, waiting for the ranger to come down.
+        if (a.prowl === undefined) a.prowl = TOWER_X + a.side * (30 + Math.random() * 40);
+        if (free && Math.abs(a.prowl - a.x) > 1) step(Math.sign(a.prowl - a.x), Math.min(S.walk * 0.6, Math.abs(a.prowl - a.x)));
+        else if (free) a.prowl = TOWER_X + a.side * (22 + Math.random() * 60);
+        // ...and swipe at a ranger low on the ladder.
+        if (p.state === 'ladder' && p.y > GROUND_Y - 14 && dist < 14 && a.stun <= 0 && --a.cool <= 0) {
+          struck(toward, S.power || 3);
+          a.cool = S.cool || 20;
+        }
+      }
       const target = TOWER_X + a.side * 21;
-      if (free && Math.abs(target - a.x) > 0.5) step(Math.sign(target - a.x), Math.min(S.walk, Math.abs(target - a.x)));
-      if (free && Math.abs(a.x - target) <= 0.5) {
+      if (S.climbs && free && Math.abs(target - a.x) > 0.5) step(Math.sign(target - a.x), Math.min(S.walk, Math.abs(target - a.x)));
+      if (S.climbs && free && Math.abs(a.x - target) <= 0.5) {
         a.state = 'climb';
         a.d = 0;
         a.path = bearPath(a.side);
@@ -1565,6 +1613,8 @@ function updateBeast(a) {
     a.y = groundAt(a.x);
   } else if (a.state === 'climb') {
     if (a.stun <= 0) a.d += S.climb;
+    // Climbing past the ranger on the ladder knocks them off it.
+    if (p.state === 'ladder' && Math.abs(a.y - p.y) < 10 && Math.abs(a.x - p.x) < 8 && a.stun <= 0) struck(Math.sign(p.x - a.x) || 1, 2);
     const at = alongPath(a.path, a.d);
     a.x = at.x;
     a.y = at.y;
@@ -2232,42 +2282,51 @@ function tick() {
         truck.x = PARK_X;
         truck.state = 'parked';
         speaker.horn();
-        banner = { text: p.state === 'ground' ? 'RUN TO THE TRUCK!' : 'TRUCK! TAKE THE LADDER', c: WHITE, ticks: 50 };
+        banner = { text: p.state === 'ground' ? 'RUN TO THE TRUCK!' : 'TRUCK! GET DOWN TO IT', c: WHITE, ticks: 50 };
       }
     } else if (truck.state === 'parked') {
-      truck.ladder = Math.min(1, truck.ladder + 1 / 30);
       if (p.state === 'escaped' && --truck.leaveIn <= 0) truck.state = 'leaving';
     } else {
-      truck.ladder = Math.max(0, truck.ladder - 0.1);
-      if (truck.ladder === 0) truck.x += Math.min(5, 1 + (truck.t % 200) * 0.1);
+      truck.x += Math.min(5, 1 + (truck.t % 200) * 0.1);
       if (truck.t % 3 === 0) speaker.engine();
     }
   }
 
   // The ranger
-  if (p.state === 'roof') {
+  const atLadder = Math.abs(p.x - TOWER_X) <= LADDER_GRAB && !p.air && p.blaze <= 0;
+  if (p.state === 'roof' && atLadder && down) {
+    grabLadder(ROOF_Y);                   // down the hatch
+  } else if (p.state === 'ground' && atLadder && up) {
+    grabLadder(groundAt(TOWER_X));
+  } else if (p.state === 'roof') {
     const result = onFoot(move, () => ROOF_Y, x => Math.abs(x - TOWER_X) <= ROOF_HALF + 2, down);
-    if (truck && truck.ladder >= 1 && p.x <= LADDER_TOP.x + 1 && p.y >= ROOF_Y - 4) {
-      p.state = 'ladder';                // grab the truck's ladder and slide down
-      p.duck = false;
-      p.ladderT = 0;
-      p.air = false;
-      speaker.land();
-    } else if (result === 'fell') {
-      startFalling(Math.sign(p.x - TOWER_X) * Math.max(0.7, Math.abs(move)));
-    }
+    if (p.air && tapped.chute && p.hasChute) openChute();
+    else if (result === 'fell') startFalling(Math.sign(p.x - TOWER_X) * Math.max(0.7, Math.abs(move)));
   } else if (p.state === 'ground') {
     onFoot(move, groundAt, () => true, down);
     p.x = Math.max(3, Math.min(W - 4, p.x));
     if (truck && truck.state === 'parked' && !p.air && Math.abs(p.x - truck.x) < 16) escape();
   } else if (p.state === 'ladder') {
-    const base = ladderBase();
-    const len = Math.hypot(LADDER_TOP.x - base.x, LADDER_TOP.y - base.y);
-    p.ladderT = Math.min(1, p.ladderT + 2.6 / len);
-    p.x = LADDER_TOP.x + (base.x - LADDER_TOP.x) * p.ladderT;
-    p.y = LADDER_TOP.y + (base.y - LADDER_TOP.y) * p.ladderT;
-    if (p.age % 2) speaker.step(p.age % 4 === 1);
-    if (p.ladderT >= 1) escape();
+    // Climb with up and down; jump off to the side; or pull the chute and float away.
+    p.x = TOWER_X;
+    p.duck = p.air = false;
+    p.walking = up || down;
+    if (up) p.y -= LADDER_UP;
+    else if (down) p.y += LADDER_DOWN;
+    if (p.walking && p.age % 3 === 0) speaker.step(p.age % 2);
+    if (move) p.facing = move;
+    if (p.y <= ROOF_Y) {
+      p.y = ROOF_Y;
+      p.state = 'roof';
+    } else if (p.y >= groundAt(TOWER_X)) {
+      p.y = groundAt(TOWER_X);
+      p.state = 'ground';
+    } else if (tapped.chute && p.hasChute) {
+      openChute();
+    } else if (tapped.jump) {
+      startFalling((move || p.facing) * 1.5);
+      p.vy = -2;
+    }
   } else if (p.state === 'falling') {
     p.vy += GRAVITY;
     p.x += p.vx;
@@ -2289,8 +2348,17 @@ function tick() {
     p.vx += (move * CHUTE_STEER - p.vx) * 0.25;
     if (move) p.facing = move;
     p.x = Math.max(4, Math.min(W - 5, p.x + p.vx));
+    const wasY = p.y;
     p.y += p.vy;
-    if (p.y >= groundAt(p.x)) {
+    if (Math.abs(p.x - TOWER_X) <= ROOF_HALF && wasY <= ROOF_Y + 0.5 && p.y >= ROOF_Y) {
+      p.y = ROOF_Y;                      // floated back down onto the roof: the chute is packed away again
+      p.state = 'roof';
+      p.vy = p.vx = 0;
+      p.air = false;
+      p.jumps = 0;
+      p.chuteArmed = false;
+      speaker.land();
+    } else if (p.y >= groundAt(p.x)) {
       p.y = groundAt(p.x);
       p.state = 'ground';
       p.age = 0;
@@ -2483,18 +2551,6 @@ function drawTowerFire(f) {
 
 function drawTruck(tr) {
   const x = Math.round(tr.x), g = GROUND_Y;
-  if (tr.ladder > 0) {                 // the extending rescue ladder
-    const b = ladderBase();
-    const ex = b.x + (LADDER_TOP.x - b.x) * tr.ladder, ey = b.y + (LADDER_TOP.y - b.y) * tr.ladder;
-    const len = Math.hypot(ex - b.x, ey - b.y) || 1;
-    const nx = -(ey - b.y) / len * 1.5, ny = (ex - b.x) / len * 1.5;
-    line(b.x + nx, b.y + ny, ex + nx, ey + ny, LGREY);
-    line(b.x - nx, b.y - ny, ex - nx, ey - ny, LGREY);
-    for (let d = 4; d < len; d += 5) {
-      const px = b.x + (ex - b.x) * d / len, py = b.y + (ey - b.y) * d / len;
-      line(px + nx, py + ny, px - nx, py - ny, GREY);
-    }
-  }
   rect(x - 15, g - 10, 18, 6, RED);                            // bed
   line(x - 15, g - 11, x + 2, g - 11, LGREY);
   line(x - 15, g - 7, x + 2, g - 7, WHITE);                    // stripe
@@ -2829,8 +2885,8 @@ function draw() {
   if (!started) {
     centered(isTouch ? '< > WALK  V DUCK  JUMP X2  SHOOT' : '< > WALK  V DUCK  SPACE JUMP X2', 66, WHITE);
     centered(isTouch ? 'HOLD ^ OR V TO AIM  10 SHELLS A LEVEL' : 'X SHOOT  HOLD ^ OR V TO AIM  10 SHELLS', 80, WHITE);
-    centered('JUMP 3 FIREBALLS FOR A CHUTE', 96, CYAN);
-    centered('SURVIVE TILL THE TRUCK COMES', 110, CYAN);
+    centered(isTouch ? 'CHUTE ANY TIME IN THE AIR' : 'P PULLS THE CHUTE ANY TIME IN THE AIR', 96, CYAN);
+    centered('LADDER DOWN, THEN WAIT FOR THE TRUCK', 110, CYAN);
     centered('KICK FUEL DRUMS. SHOOT OR BURN THEM TO BLOW', 124, ORANGE);
     centered('FIRST AID HEALS. RADIO CALLS A WATER PLANE', 138, PINK);
     centered(isTouch ? 'TAP THE NOTE FOR MUSIC ON/OFF' : 'M MUSIC ON/OFF', 152, YELLOW);
