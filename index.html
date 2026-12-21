@@ -99,7 +99,8 @@ const NES_COLOURS = {
   PINE_EDGE: '008888', DBROWN: '503000', BROWN: 'AC7C00', TAN: 'F8D878', SKIN: 'FCBCB0', GREY: '7C7C7C',
   LGREY: 'BCBCBC', DGREY: '444444', BRICK: '881400', RUST: 'C84C0C', BLUE: '0058F8', PURPLE: '6844FC',
   SKY1: '0C0C48', SKY2: '201860', SKY3: '440C5C', SKY4: '6C0C3C', SKY5: '941C1C', MTN: '1C0C30', MTN_EDGE: '3C1C50',
-  DIRT: '3C2400', PINK: 'F878F8'
+  DIRT: '3C2400', PINK: 'F878F8',
+  SET1: '4428BC', SET2: '940084', SET3: 'D82800', SET4: 'F87858', SET5: 'FCA044'
 };
 const COLOUR_NAMES = Object.keys(NES_COLOURS);
 const PALETTE = COLOUR_NAMES.map(n => {             // as ABGR words for the pixel buffer
@@ -110,6 +111,7 @@ const [BLACK, CYAN, MAGENTA, WHITE, YELLOW, ORANGE, DRED, PALEY, DGREEN, GREEN, 
   DBROWN, BROWN, TAN, SKIN, GREY, LGREY, DGREY, BRICK, RUST, BLUE, PURPLE, SKY1, SKY2, SKY3, SKY4, SKY5,
   MTN, MTN_EDGE, DIRT, PINK] = COLOUR_NAMES.map((_, i) => i);
 const RED = MAGENTA;
+const [SET1, SET2, SET3, SET4, SET5] = ['SET1', 'SET2', 'SET3', 'SET4', 'SET5'].map(n => COLOUR_NAMES.indexOf(n));
 
 const TOWER_X = 160;
 const ROOF_Y = 38, ROOF_HALF = 23;
@@ -201,8 +203,9 @@ fitScreen();
 
 let target = new Uint8Array(W * H);    // current drawing surface
 
+let camY = 0;                           // the title screen lowers the scene under the logo
 function plot(x, y, c) {
-  x = Math.round(x); y = Math.round(y);
+  x = Math.round(x); y = Math.round(y) + camY;
   if (x >= 0 && x < W && y >= 0 && y < H) target[y * W + x] = c;
 }
 function rect(x, y, w, h, c) {
@@ -264,6 +267,7 @@ const SPRITES = {
   slash: [...HEAD, '.111133', '3.111..', '..111..', '..111..', '..2.2..', '..2.2..', '..2.2..', '.22.22.'],
   stabUp:   ['....3..', '..2223.', '2222223', '..333..', '..333..', '.11111.', '3.111..', '..111..', '..111..', '..2.2..', '.22.22.', '.......'],
   stabDown: [...HEAD, '.11111.', '3.111..', '..1113.', '..111..', '..2.23.', '.22.22.', '.......', '.......'],
+  sit:   [...HEAD, '.111113', '3.111..', '..111..', '..22222', '.....2.', '.....2.', '....22.'],
   duck:      ['..222..', '2222222', '..333..', '.11111.', '3.111.3', '.22122.', '22...22'],
   duckSlash: ['..222..', '2222222', '..333..', '.11111.', '3.11133', '.22122.', '22...22']
 };
@@ -456,9 +460,11 @@ function drawTree(t) {
   }
 }
 
-function drawStatic() {
-  // Night sky, banded and dithered the NES way, glowing red low down from the fire.
-  const bands = [[0, BLACK], [26, SKY1], [52, SKY2], [78, SKY3], [104, SKY4], [128, SKY5]];
+function drawStatic(sunset = false) {
+  // Night sky, banded and dithered the NES way, glowing red low down from the fire;
+  // or, for the title, a quiet sunset.
+  const bands = sunset ? [[0, SET1], [24, SET2], [52, SET3], [80, SET4], [104, SET5]]
+                       : [[0, BLACK], [26, SKY1], [52, SKY2], [78, SKY3], [104, SKY4], [128, SKY5]];
   for (let y = 0; y < GROUND_Y + 8; y++) {
     let b = 0;
     while (b + 1 < bands.length && y >= bands[b + 1][0]) b++;
@@ -468,18 +474,27 @@ function drawStatic() {
       plot(x, y, dither ? next[1] : bands[b][1]);
     }
   }
-  for (let k = 0; k < 60; k++) {          // stars
+  if (sunset) {                            // the sun, low over the hills, striped the old way
+    const sx = 246, sy = 104;
+    for (let dy = -20; dy <= 20; dy++) for (let dx = -20; dx <= 20; dx++) {
+      const d = dx * dx + dy * dy;
+      if (d > 400 || (dy > 2 && (dy % 5 === 0 || dy % 5 === 1 && dy > 10))) continue;
+      plot(sx + dx, sy + dy, d < 150 ? PALEY : YELLOW);
+    }
+  }
+  if (!sunset) for (let k = 0; k < 60; k++) {          // stars
     const sx = Math.floor(rnd() * W), sy = Math.floor(rnd() * 70);
     plot(sx, sy, sy < 30 ? (k % 5 ? LGREY : WHITE) : GREY);
     if (k % 13 === 0) { plot(sx - 1, sy, GREY); plot(sx + 1, sy, GREY); plot(sx, sy - 1, GREY); plot(sx, sy + 1, GREY); }
   }
   const mx = 268, my = 24;                 // the moon
-  for (let dy = -8; dy <= 8; dy++) for (let dx = -8; dx <= 8; dx++) {
+  if (!sunset) for (let dy = -8; dy <= 8; dy++) for (let dx = -8; dx <= 8; dx++) {
     const d = dx * dx + dy * dy;
     if (d <= 64) plot(mx + dx, my + dy, d > 49 ? TAN : (dx - 2) * (dx - 2) + (dy + 1) * (dy + 1) < 5 || (dx + 3) * (dx + 3) + (dy - 3) * (dy - 3) < 3 ? TAN : PALEY);
   }
   // Two ranges of mountains, the far one lit along its ridge.
-  for (const [base, amp, col, rim, seedShift] of [[112, 34, MTN_EDGE, SKY3, 0.7], [132, 22, MTN, MTN_EDGE, 2.1]]) {
+  for (const [base, amp, col, rim, seedShift] of sunset ? [[112, 34, SET2, SET4, 0.7], [132, 22, MTN_EDGE, SET3, 2.1]]
+                                                         : [[112, 34, MTN_EDGE, SKY3, 0.7], [132, 22, MTN, MTN_EDGE, 2.1]]) {
     for (let x = 0; x < W; x++) {
       const ridge = Math.round(base - amp * (0.55 + 0.25 * Math.sin(x / 23 + seedShift) + 0.15 * Math.sin(x / 9 + seedShift * 3) + 0.05 * Math.sin(x / 3.7)));
       plot(x, ridge, rim);
@@ -490,7 +505,7 @@ function drawStatic() {
   for (let x = 0; x < W; x++) {
     plot(x, ground[x], GREEN);
     plot(x, ground[x] + 1, DGREEN);
-    for (let y = ground[x] + 2; y < STATUS_Y; y++) plot(x, y, (x * 7 + y * 13) % 11 === 0 ? DBROWN : (x * 3 + y * 5) % 17 === 0 ? BROWN : DIRT);
+    for (let y = ground[x] + 2; y < (sunset ? H : STATUS_Y); y++) plot(x, y, (x * 7 + y * 13) % 11 === 0 ? DBROWN : (x * 3 + y * 5) % 17 === 0 ? BROWN : DIRT);
   }
 
   // Tower: timber legs and cross-bracing, a steel ladder up the middle.
@@ -543,6 +558,7 @@ function drawStatic() {
   ladder();
   rect(TOWER_X - 1, ROOF_Y, 3, 1, BLACK);                          // the hatch
 
+  if (sunset) return;
   // Status bar: black, with a light blue frame, as NES games had it.
   rect(0, STATUS_Y, W, H - STATUS_Y, BLACK);
   line(0, STATUS_Y, W - 1, STATUS_Y, CYAN);
@@ -553,6 +569,9 @@ function drawStatic() {
 const scenery = new Uint8Array(W * H);
 target = scenery;
 drawStatic();
+const sunsetScenery = new Uint8Array(W * H);
+target = sunsetScenery;
+drawStatic(true);
 const frame = new Uint8Array(W * H);
 target = frame;
 
@@ -1063,7 +1082,7 @@ const music = {
 // leaves a tap, so a press shorter than one tick still counts.
 const keyHeld = { left: false, right: false, up: false, down: false };
 const touchHeld = { left: false, right: false, up: false, down: false, jump: false, chute: false, knife: false, music: false };
-const tapped = { left: false, right: false, up: false, down: false, jump: false, chute: false, knife: false, music: false };
+const tapped = { start: false, left: false, right: false, up: false, down: false, jump: false, chute: false, knife: false, music: false };
 const KEYS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Space: 'jump', Enter: 'jump',
                KeyP: 'chute', KeyX: 'knife', KeyK: 'knife', KeyM: 'music' };
 
@@ -1073,10 +1092,11 @@ addEventListener('keydown', e => {
   e.preventDefault();
   speaker.wake();
   if (e.repeat) return;
+  codeKey(key);
   tapped[key] = true;
   if (key in keyHeld) keyHeld[key] = true;
 });
-canvas.addEventListener('pointerdown', () => speaker.wake());
+canvas.addEventListener('pointerdown', () => { speaker.wake(); if (title) tapped.start = true; });
 addEventListener('keyup', e => {
   const key = KEYS[e.code];
   if (key in keyHeld) keyHeld[key] = false;
@@ -1099,10 +1119,11 @@ function readTouches(e) {
     if (btn) now[btn.dataset.key] = true;
   }
   for (const k in now) {
-    if (now[k] && !touchHeld[k]) tapped[k] = true;
+    if (now[k] && !touchHeld[k]) { tapped[k] = true; codeKey(k); }
     touchHeld[k] = now[k];
   }
   for (const b of buttons) b.classList.toggle('on', now[b.dataset.key]);
+  if (title && e.type === 'touchstart') tapped.start = true;
 }
 for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
   document.addEventListener(type, readTouches, { passive: false });
@@ -1132,6 +1153,19 @@ const harm = {};
 let lastHarm = { src: 'fall', at: -999 };
 function noteHarm(src) { harm[src] = (harm[src] || 0) + 1; lastHarm = { src, at: player.age }; }
 let level = 1, falls = 0, started = false;
+let title = true, titleT = 0, puffs = [];
+// Up, up, down, down, right, right, left, left: no damage and endless shells.
+let god = false, codeSeq = '';
+function codeKey(k) {
+  const m = { up: 'U', down: 'D', left: 'L', right: 'R' }[k];
+  codeSeq = m ? (codeSeq + m).slice(-8) : '';
+  if (codeSeq !== 'UUDDRRLL') return;
+  codeSeq = '';
+  god = !god;
+  if (god && player) player.shells = SHELLS;
+  speaker.whistle(god ? 1568 : 440);
+  banner = { text: god ? 'GOD MODE ON' : 'GOD MODE OFF', c: YELLOW, ticks: 40 };
+}
 const stains = new Map();              // "x,y" -> colour; stays between lives
 const levelScale = () => Math.pow(LEVEL_STEP, Math.min(level, MAX_FIREBALL_LEVEL) - 1);
 const truckDue = () => (TRUCK_SECONDS + TRUCK_DELAY_PER_LEVEL * (level - 1)) * TICKS_PER_SEC;
@@ -1161,7 +1195,7 @@ function respawn() {
   nextAmmo = null;
   plane = null;
   pellets = [];
-  fireFront = 0;
+  fireFront = 2;                        // a few trees already burning
   clock = 0;
   lit = 0;
   cleared = 0;
@@ -1265,6 +1299,7 @@ function startFalling(vx) {
 }
 
 function hit(dir, src = 'fire') {
+  if (god) return;
   // A full-body blaze, Dhalsim style: the ranger is engulfed, stunned and knocked back.
   const p = player;
   if (p.invulnerable > 0) return;
@@ -1352,6 +1387,7 @@ function escape() {
 
 // Struck by an animal: a hard shove that will usually send the ranger off the roof.
 function struck(dir, power) {
+  if (god) return;
   const p = player;
   if (!ALIVE.includes(p.state) || p.invulnerable > 0) return;
   noteHarm('animal');
@@ -1778,6 +1814,7 @@ function release(a, S) {
 // seconds later what's left goes up like a powder keg.
 const TORN_TICKS = Math.round(2 * TICKS_PER_SEC), ARMS_OFF = 8;
 function tearArms(a) {
+  if (god) return;
   const p = player;
   noteHarm('animal');
   p.state = 'torn';
@@ -1854,6 +1891,7 @@ function drawRock(kind, x, y, spin) {
 
 // A rattlesnake bite: no shove, but it costs a heart, like a blaze does.
 function bitten(dir) {
+  if (god) return;
   const p = player;
   if (p.invulnerable > 0) return;
   noteHarm('animal');
@@ -2235,7 +2273,7 @@ function updateGun(up, down) {
   p.stab = up ? 'up' : airborne && down ? 'down' : p.duck ? 'low' : 'side';
   p.slash = GUN_TICKS;
   p.slashCooldown = GUN_COOLDOWN;
-  p.shells--;
+  if (!god) p.shells--;
   const m = muzzle(p), id = ++shotId;
   for (let i = 0; i < PELLETS; i++) {
     const ang = m.ang + (i / (PELLETS - 1) - 0.5) * 2 * SPREAD + (Math.random() - 0.5) * 0.05;
@@ -2358,7 +2396,130 @@ function onFoot(move, floorY, overFloor, down) {
   }
 }
 
+function startGame() {
+  title = false;
+  level = 1;
+  respawn();
+  started = true;
+  for (const k in tapped) tapped[k] = false;
+}
+function titleTick() {
+  titleT++;
+  // The ranger draws on the joint every few seconds: the ember flares, then a big exhale.
+  const cyc = titleT % 90, tip = { x: SMOKER.x + 38, y: SMOKER.top }, lips = { x: SMOKER.x + 15, y: SMOKER.top + 10 };
+  if (titleT % 6 === 0) puffs.push({ x: tip.x, y: tip.y - 2, vx: 0.2, vy: -0.35, life: 70, size: 2 });
+  if (cyc >= 40 && cyc < 52 && cyc % 2 === 0)
+    puffs.push({ x: lips.x, y: lips.y, vx: 0.7 + Math.random() * 0.4, vy: -0.2 - Math.random() * 0.25, life: 90, size: 3 + (cyc % 4 ? 0 : 1) });
+  for (const q of puffs) {
+    q.x += q.vx + Math.sin((titleT + q.life) / 9) * 0.12;
+    q.y += q.vy;
+    q.life--;
+  }
+  puffs = puffs.filter(q => q.life > 0);
+  if (tapped.jump || tapped.start) startGame();
+}
+
+// The logo: big italic pixel letters, white-hot at the bottom, with flames licking off the tops.
+const LOGO_Y = 14, LOGO_SCALE = 4;
+const logo = (() => {
+  const tmp = new Uint8Array(W * H), keep = target;
+  target = tmp;
+  text('FIRE TOWER', 0, 0, 1);
+  target = keep;
+  const wide = 'FIRE TOWER'.length * 6 - 1, x0 = (W - wide * LOGO_SCALE - 6) >> 1;
+  const cells = [], top = new Array(W).fill(null);
+  for (let y = 0; y < 7 * LOGO_SCALE; y++) for (let x = 0; x < wide * LOGO_SCALE; x++) {
+    if (!tmp[Math.floor(y / LOGO_SCALE) * W + Math.floor(x / LOGO_SCALE)]) continue;
+    const fx = x0 + x + Math.round((7 * LOGO_SCALE - 1 - y) / 5), fy = LOGO_Y + y;
+    for (const bx of [fx, fx + 1]) {                // one pixel bolder than the font
+      cells.push([bx, fy, y]);
+      if (top[bx] === null || fy < top[bx]) top[bx] = fy;
+    }
+  }
+  const on = new Set(cells.map(([x, y]) => x + ',' + y));
+  return { cells, top, on };
+})();
+function drawLogo() {
+  const { cells, top, on } = logo, t = titleT;
+  const H4 = 7 * LOGO_SCALE;
+  for (const [x, y] of cells) plot(x + 2, y + 2, BLACK);                         // drop shadow
+  for (const [x, y] of cells) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]])
+    if (!on.has((x + dx) + ',' + (y + dy))) plot(x + dx, y + dy, BLACK);          // outline
+  // Flames off the tops, in tongues that sway and flicker.
+  for (let x = 0; x < W; x++) {
+    if (top[x] === null) continue;
+    const tri = 1 - Math.abs(((x + t * 0.35) % 6) - 3) / 3;
+    const h = Math.round(2 + 10 * tri * (0.55 + 0.45 * Math.sin(x * 0.31 + t * 0.21)) + (Math.random() < 0.3 ? 1 : 0));
+    for (let k = 1; k <= h; k++) {
+      const f = k / h;
+      plot(x, top[x] - k, f < 0.35 ? ORANGE : f < 0.75 ? RED : DRED);
+    }
+  }
+  for (const [x, y, ry] of cells) {                                               // hottest at the bottom
+    const f = ry / (H4 - 1);
+    let c = f < 0.18 ? RED : f < 0.42 ? ORANGE : f < 0.72 ? YELLOW : f < 0.9 ? PALEY : WHITE;
+    if (Math.random() < 0.04) c = c === RED ? ORANGE : c === ORANGE ? YELLOW : PALEY;
+    plot(x, y, c);
+  }
+}
+const TITLE_DROP = 22, SMOKER = { x: 46, top: 155, s: 3 };
+function drawTitle() {
+  frame.fill(SET1, 0, W * TITLE_DROP);
+  frame.set(sunsetScenery.subarray(0, W * (H - TITLE_DROP)), W * TITLE_DROP);
+  camY = TITLE_DROP;
+  for (const t of trees) if (!t.solid) drawTree(t);
+  for (const t of trees) if (t.solid) drawTree(t);
+  camY = 0;
+  // In the foreground, close up: the ranger on a log, boots dangling, watching the sun go down.
+  const { x: rx, top, s: k } = SMOKER, rows = RANGER.sit.rows;
+  rect(rx - 14, top + 22, 52, 9, BROWN);                       // the log
+  rect(rx - 14, top + 22, 52, 2, TAN);
+  rect(rx - 14, top + 29, 52, 2, DBROWN);
+  for (let i = 0; i < 6; i++) plot(rx - 10 + i * 8, top + 25 + (i % 2), DBROWN);
+  rect(rx + 37, top + 23, 3, 7, PALEY);                        // the sawn end, with rings
+  plot(rx + 38, top + 26, BROWN);
+  for (let j = 0; j < rows.length; j++) for (let i = 0; i < rows[j].length; i++)
+    if (rows[j][i] !== '.') rect(rx + i * k, top + j * k, k, k, RANGER.sit.colours[j][i]);
+  // A fat hand-rolled cone from his lips, twisted shut at the far end.
+  const cyc = titleT % 90, drawing = cyc >= 28 && cyc < 40;
+  const jx = rx + 16, jy = top + 10;
+  for (let i = 0; i <= 20; i++) {
+    const w = 1 + Math.floor(i / 7), y = jy - Math.round(i * 0.33);
+    for (let d = 0; d < w; d++) plot(jx + i, y - d, i > 2 && (i + d) % 9 === 0 ? LGREY : WHITE);
+  }
+  plot(jx + 21, jy - 9, LGREY);                               // the twist
+  plot(jx + 22, jy - 10, WHITE);
+  const ember = drawing ? [YELLOW, ORANGE] : titleT & 4 ? [ORANGE, RED] : [RED, DRED];
+  rect(jx + 20, jy - 9, 2, 2, ember[0]);
+  plot(jx + 21, jy - 7, ember[1]);
+  if (drawing) { plot(jx + 22, jy - 8, YELLOW); plot(jx + 19, jy - 10, ORANGE); }
+  for (const q of puffs) {
+    const c = q.life > 40 ? LGREY : q.life > 15 ? GREY : SET4;
+    rect(q.x - (q.size >> 1), q.y, q.size, q.size, c);
+  }
+  drawLogo();
+  // Every so often, the controls.
+  if (titleT % 300 > 170) {
+    centered(isTouch ? '< > WALK  V DUCK  JUMP X2  SHOOT' : '< > WALK  V DUCK  SPACE JUMP X2', 74, WHITE);
+    centered(isTouch ? 'HOLD ^ OR V TO AIM  10 SHELLS A LEVEL' : 'X SHOOT  HOLD ^ OR V TO AIM  10 SHELLS', 88, WHITE);
+    centered(isTouch ? 'CHUTE ANY TIME IN THE AIR, AS OFTEN AS YOU LIKE' : 'P PULLS A CHUTE ANY TIME IN THE AIR', 102, CYAN);
+    centered('UP AND DOWN THE LADDER TILL THE TRUCK COMES', 116, CYAN);
+    centered('KICK FUEL DRUMS. SHOOT OR BURN THEM TO BLOW', 130, ORANGE);
+    centered('FIRST AID HEALS. RADIO CALLS A WATER PLANE', 144, PINK);
+    centered(isTouch ? 'TAP THE NOTE FOR MUSIC ON/OFF' : 'M MUSIC ON/OFF', 158, YELLOW);
+  }
+  if (god) text('GOD MODE', 4, 190, titleT & 8 ? YELLOW : WHITE);
+  centered('ENTER', 184, titleT & 8 ? YELLOW : WHITE);
+  for (let i = 0; i < frame.length; i++) pixels[i] = PALETTE[frame[i]];
+  ctx.putImageData(image, 0, 0);
+}
+
 function tick() {
+  if (title) {
+    titleTick();
+    for (const k in tapped) tapped[k] = false;
+    return;
+  }
   const p = player;
   p.age++;
   const right = keyHeld.right || touchHeld.right || tapped.right;
@@ -2480,7 +2641,13 @@ function tick() {
       p.age = 0;
       speaker.chuteOpen();
     } else if (p.y >= groundAt(p.x)) {
-      splat();
+      if (god) {                         // gods land on their feet
+        p.y = groundAt(p.x);
+        p.state = 'ground';
+        p.vx = p.vy = 0;
+        speaker.land();
+        reachedGround();
+      } else splat();
     } else if (p.blaze <= 0 || p.age > 6) {
       speaker.whistle(Math.max(250, 1900 - 1500 * (p.y - ROOF_Y) / (GROUND_Y - ROOF_Y)));
     }
@@ -3011,6 +3178,7 @@ function drawHearts(x, y) {
 
 let chuteShown = null;
 function draw() {
+  if (title) return drawTitle();
   const p = player;
   frame.set(scenery);
   for (const t of trees) if (!t.solid) drawTree(t);
@@ -3048,7 +3216,8 @@ function draw() {
     rect(sx, row2 + 4, 2, 2, full ? YELLOW : GREY);
   }
   text('ABLAZE ' + Math.round(100 * lit / trees.length) + '%', 216, row1, ORANGE);
-  text('CHUTES: ALWAYS', 216, row2, CYAN);
+  if (god) text('GOD MODE', 216, row2, p.age & 8 ? YELLOW : WHITE);
+  else text('CHUTES: ALWAYS', 216, row2, CYAN);
   for (let i = 0; i < MAP_W; i++) plot(MAP_X + i, mapPoint(0, ground[Math.floor(i * W / MAP_W)])[1], GREEN);
   for (const t of trees) {
     const [tx, ty] = mapPoint(t.x, t.base - t.h);
@@ -3065,14 +3234,10 @@ function draw() {
   rect(mx, my - 1, 2, 2, p.state === 'dead' ? RED : WHITE);
 
   if (!started) {
-    centered(levelName(), 50, YELLOW);
-    centered(isTouch ? '< > WALK  V DUCK  JUMP X2  SHOOT' : '< > WALK  V DUCK  SPACE JUMP X2', 66, WHITE);
-    centered(isTouch ? 'HOLD ^ OR V TO AIM  10 SHELLS A LEVEL' : 'X SHOOT  HOLD ^ OR V TO AIM  10 SHELLS', 80, WHITE);
-    centered(isTouch ? 'CHUTE ANY TIME IN THE AIR, AS OFTEN AS YOU LIKE' : 'P PULLS A CHUTE ANY TIME IN THE AIR', 96, CYAN);
-    centered('UP AND DOWN THE LADDER TILL THE TRUCK COMES', 110, CYAN);
-    centered('KICK FUEL DRUMS. SHOOT OR BURN THEM TO BLOW', 124, ORANGE);
-    centered('FIRST AID HEALS. RADIO CALLS A WATER PLANE', 138, PINK);
-    centered(isTouch ? 'TAP THE NOTE FOR MUSIC ON/OFF' : 'M MUSIC ON/OFF', 152, YELLOW);
+    if (banner) {
+      centered(banner.text, 80, banner.c);
+      centered(banner.sub, 94, YELLOW);
+    }
   } else if (p.state === 'dead' && p.age > RESTART_DELAY) {
     centered(isTouch ? 'TAP JUMP' : 'PRESS SPACE', 92, WHITE);
   } else if (p.state === 'falling' && p.hasChute && p.age > 2) {
