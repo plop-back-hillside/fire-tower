@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="theme-color" content="#000000">
 <title>Fire Tower</title>
-<meta name="claude:search" content="A retro arcade game with 16-bit pixel art in the flat, cinematic style of Another World, chiptune sound effects and three original chiptune songs: swamp rock, a dark metal grind and a looming slow burn. A forest ranger on a fire lookout tower dodges fireballs from a spreading forest fire, double-jumps with a heel click, ducks, and blasts buckshot from a ten-shell shotgun at a bear, an eagle, a wolverine, wolves, rattlesnakes, a rabid marmot, a moose with flaming antlers, a mountain lion and a psychic sasquatch, earns a parachute, kicks fuel drums into chain-reaction explosions, grabs first aid, radios in a water-bombing plane, and escapes to a rescue truck. Plays with arrow keys, space, X, P and M for music, or on-screen buttons on a phone.">
+<meta name="claude:search" content="A retro arcade game with 16-bit pixel art in the flat, cinematic style of Another World and SNES-style sampled music with echo. A forest ranger on a fire lookout tower dodges fireballs from a spreading forest fire, smothers small fires with a fire blanket, and blasts a shotgun at bears, eagles, wolves, rattlesnakes, a moose with flaming antlers and a psychic sasquatch, then escapes to a rescue truck. Double jumps, parachutes, exploding fuel drums, a water-bombing plane. Arrow keys, space, Ctrl, Alt and Shift, or touch buttons.">
 <style>
   html, body {
     margin: 0; height: 100%; background: #000; overflow: hidden;
@@ -44,6 +44,8 @@
   .btn.chute { width: auto; height: 44px; color: #FCFCFC; border-color: #BCBCBC; border-radius: 14px; font-size: 16px; }
   .btn.half { height: 33px; font-size: 18px; }
   .stack { display: flex; flex-direction: column; gap: 4px; }
+  .row { display: flex; gap: 8px; }
+  .row .btn { flex: 1; padding: 0 4px; font-size: 13px; }
   .btn.off { opacity: 0.3; }
   .btn.music { position: fixed; top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right));
                width: 40px; height: 34px; font-size: 18px; border-width: 3px; color: #FCFCFC; border-color: #3CBCFC; }
@@ -64,7 +66,7 @@
 <body>
 <div id="game">
   <canvas id="screen" width="320" height="200" data-key="jump"
-          aria-label="Fire Tower game. Arrow keys or the on-screen arrows walk; down ducks; space or the jump button jumps; X or the shoot button fires the shotgun; hold up or down to aim up or down; P or the chute button pulls the parachute."></canvas>
+          aria-label="Fire Tower game. Arrow keys or the on-screen arrows walk; down ducks; space or the jump button jumps; Ctrl or the shoot button fires the shotgun; hold up or down to aim up or down; Alt or the chute button pulls the parachute; Shift or the blanket button throws a fire blanket on small fires just ahead."></canvas>
 </div>
 <div id="pad" aria-hidden="true">
   <div class="btn music" data-key="music">&#9835;</div>
@@ -77,7 +79,10 @@
     <div class="btn" data-key="right">&#9654;</div>
   </div>
   <div class="cluster actions" id="actions">
-    <div class="btn chute off" id="chuteBtn" data-key="chute">CHUTE</div>
+    <div class="row">
+      <div class="btn chute off" id="chuteBtn" data-key="chute">CHUTE</div>
+      <div class="btn chute" data-key="blanket">BLANKET</div>
+    </div>
     <div class="cluster">
       <div class="btn knife" data-key="knife">SHOOT</div>
       <div class="btn jump" id="jumpBtn" data-key="jump">JUMP</div>
@@ -350,7 +355,8 @@ const RANGER = artSet(RANGER_INK, {
   // the shotgun: shouldered, kicked back by the shot, then the pump racked
   aim:   [...R_HEAD, '..kKAAn', '..kyKa.', '..kKK..', '..lll..', '..qPP..', '.q...P.', '.q...P.', 'bb...bb'],
   fire:  ['.HHH...', 'dhhhhH.', '.sSeS..', '.sSS...', '.kKAAn.', '.kyKa..', '.kKK...', '..lll..', '..qPP..', '.q...P.', '.q...P.', 'bb...bb'],
-  pump:  [...R_HEAD, '..kKKA.', '..kyKAA', '..kKK..', '..lll..', '..qPP..', '..q.P..', '..q.P..', '..b.bb.'],
+  throw: [...R_HEAD, '..kKKAA', '..kyKan', '..kKK..', '..lll..', '..qPP..', '.q...P.', '.q...P.', 'bb...bb'],   // the blanket, flung down ahead
+  pump:  [...R_HEAD,'..kKKA.', '..kyKAA', '..kKK..', '..lll..', '..qPP..', '..q.P..', '..q.P..', '..b.bb.'],
   stabUp:   ['....n..', '..HHA..', '.dhhAhH', '..sSA..', '..sSA..', '..kKA..', '..kyK..', '..lll..', '..qPP..', '.q..P..', '.q...P.', 'bb...bb'],
   stabDown: [...R_HEAD, '..kKKA.', '..kyKA.', '..kKKA.', '..lllA.', '..qPPn.', '.qq.P..', '.b..bb.', '.......'],
   sit:   ['..HHH..', '.dhhhhH', '..sSeS.', '..sSS.n', '..kKAA.', '..kyK..', '..kKK..', '..qPPPP', '.....qP', '.....qP', '....bbb'],
@@ -693,14 +699,111 @@ target = frame;
 const MAP_X = 114, MAP_W = 92, MAP_Y = STATUS_Y + 2, MAP_H = 19;
 const mapPoint = (x, y) => [MAP_X + x * MAP_W / W, MAP_Y + y * MAP_H / STATUS_Y];
 
-// ---------------------------------------------------------------- NES sound
-// A little NES sound chip: two pulse (square) voices with selectable duty, a
-// stepped 4-bit triangle for bass, and an LFSR noise voice for drums and hits.
-// The music owns one set of these voices; sound effects have their own pulse
-// and noise voice, and, as on a real NES, a sound effect silences the music's
-// matching voice while it plays.
+// ---------------------------------------------------------------- SNES sound
+// A little Super Nintendo sound system, after the SPC700 and its S-DSP:
+// - Music plays sampled instruments. Every sample is built here at the
+//   DSP's 32 kHz and squeezed through its 4-bit BRR compression, which gives
+//   SNES instruments their slightly grainy edge.
+// - Each note gets an ADSR envelope, a place in the stereo field and a send
+//   to the echo unit: a delay with feedback through a filter, the
+//   cathedral-ish tail of so many 16-bit soundtracks.
+// - The output is softened at the top, the way the DSP's Gaussian
+//   interpolation muffles everything a little.
+// Sound effects keep two continuous voices (a pulse wave and the DSP's noise
+// generator) played by steps, as the old chip did, but they go through the
+// same echo and filtering.
+const SNES_RATE = 32000;
+// The DSP's sample compression: blocks of sixteen 4-bit steps, one shift per
+// block, each step predicted from the one before (BRR filter 1).
+function brr(d) {
+  let prev = 0;
+  for (let i = 0; i < d.length; i += 16) {
+    const end = Math.min(d.length, i + 16);
+    let peak = 0, p = prev;
+    for (let j = i; j < end; j++) { peak = Math.max(peak, Math.abs(d[j] - p * 15 / 16)); p = d[j]; }
+    const step = peak ? Math.pow(2, Math.ceil(Math.log2(peak * 32768 / 7))) / 32768 : 1;
+    for (let j = i; j < end; j++) {
+      const pred = prev * 15 / 16;
+      const q = Math.max(-8, Math.min(7, Math.round((d[j] - pred) / step)));
+      prev = Math.max(-1, Math.min(1, pred + q * step));
+      d[j] = prev;
+    }
+  }
+  return d;
+}
+// The instrument samples. Each is { data, base (Hz at normal speed), loopStart (samples) or none }.
+const TAU = Math.PI * 2;
+function makeSamples() {
+  const S = {};
+  const render = (n, fn) => { const d = new Float32Array(Math.round(n)); for (let i = 0; i < n; i++) d[i] = fn(i / SNES_RATE, i); return d; };
+  const additive = (amps, ph) => amps.reduce((v, a, n) => v + a * Math.sin(ph * (n + 1)), 0);
+  const norm = (d, to = 0.9) => { let m = 0; for (const v of d) m = Math.max(m, Math.abs(v)); for (let i = 0; i < d.length; i++) d[i] *= to / (m || 1); return d; };
+  const noise = () => Math.random() * 2 - 1;
+  // Looped single-cycle instruments: 128 samples a cycle, 250 Hz.
+  const cycle = (fn, len = 128, reps = 4) => ({ data: render(len * reps, (t, i) => fn(TAU * (i % len) / len)), base: SNES_RATE / len, loopStart: 0 });
+  // An overdriven guitar: a saw, a little square, clipped.
+  S.guitar = cycle(ph => Math.tanh(3.2 * (additive([1, 0.5, 0.33, 0.25, 0.2, 0.16, 0.14, 0.12], ph) * 0.55 + 0.25 * Math.sign(Math.sin(ph)))));
+  // Swamp organ: drawbars at the fundamental, octave, twelfth, two octaves and a bit of the third.
+  S.organ = cycle(ph => additive([1, 0.8, 0.6, 0.55, 0, 0.3, 0, 0.35], ph));
+  // Brass: a bright saw, rolled off.
+  S.brass = cycle(ph => additive(Array.from({ length: 18 }, (_, n) => Math.pow(n + 1, -1.15)), ph));
+  // A whistle: nearly pure, with a breath of noise.
+  S.whistle = cycle(ph => Math.sin(ph) + 0.08 * Math.sin(3 * ph) + 0.04 * noise(), 128, 16);
+  // Bass: a plucked electric bass, bright at the attack, then a loop of its sustained tone.
+  {
+    const len = 256, cycles = 40, base = SNES_RATE / len;
+    const data = render(len * cycles, (t, i) => {
+      const ph = TAU * (i % len) / len, age = i / (len * (cycles - 4));
+      return additive(Array.from({ length: 10 }, (_, n) => (n === 0 ? 1 : 0.7 / (n + 1)) * Math.exp(-Math.min(age, 1) * n * 2.2)), ph);
+    });
+    S.bass = { data, base, loopStart: len * (cycles - 4) };
+  }
+  // Strings: three detuned saws that all come round together after half a second, so it loops cleanly.
+  S.strings = { data: render(SNES_RATE / 2, t => [218, 220, 222].reduce((v, f) => v + additive(Array.from({ length: 12 }, (_, n) => 0.6 / (n + 1)), TAU * f * t), 0)), base: 220, loopStart: 0 };
+  // Electric piano: a bell-like tine over a soft tone, decaying.
+  S.epiano = { data: render(SNES_RATE * 1.4, t => Math.exp(-2.2 * t) * (Math.sin(TAU * 440 * t) + 0.35 * Math.exp(-4 * t) * Math.sin(TAU * 880 * t) + 0.25 * Math.exp(-14 * t) * Math.sin(TAU * 440 * 7.03 * t))), base: 440 };
+  // A clean steel-string pluck, Karplus-Strong.
+  {
+    const period = 145, d = new Float32Array(Math.round(SNES_RATE * 1.6));
+    for (let i = 0; i < period; i++) d[i] = noise() * 0.9;
+    for (let i = period; i < d.length; i++) d[i] = 0.497 * (d[i - period] + d[i - period + 1]);
+    S.pluck = { data: d, base: SNES_RATE / period };
+  }
+  // Drums, one-shot.
+  S.kick = { data: render(SNES_RATE * 0.35, t => Math.exp(-t * 11) * Math.sin(TAU * (45 * t + 110 * (1 - Math.exp(-t * 28)) / 28)) + (t < 0.004 ? noise() * 0.6 : 0)), base: 1 };
+  S.snare = { data: render(SNES_RATE * 0.3, t => Math.exp(-t * 16) * (0.75 * noise() + 0.5 * Math.sin(TAU * 185 * t) * Math.exp(-t * 20))), base: 1 };
+  { let last = 0; S.hat = { data: render(SNES_RATE * 0.12, t => { const n = noise(), v = n - last; last = n; return v * Math.exp(-t * 55); }), base: 1 }; }
+  { let last = 0; S.crash = { data: render(SNES_RATE * 1.5, t => { const n = noise(), v = n - last * 0.6; last = n; return v * Math.exp(-t * 2.6); }), base: 1 }; }
+  { let lp = 0; S.brush = { data: render(SNES_RATE * 0.22, t => { lp += (noise() - lp) * 0.35; return lp * Math.sin(Math.PI * Math.min(1, t / 0.22)) * 1.4; }), base: 1 }; }
+  S.rim = { data: render(SNES_RATE * 0.06, t => Math.exp(-t * 90) * (Math.sin(TAU * 1700 * t) + 0.6 * noise())), base: 1 };
+  S.tom = { data: render(SNES_RATE * 0.4, t => Math.exp(-t * 8) * Math.sin(TAU * (95 * t + 80 * (1 - Math.exp(-t * 14)) / 14))), base: 1 };
+  for (const k in S) brr(norm(S[k].data));
+  return S;
+}
+// Instruments: a sample, an ADSR envelope [attack s, decay s, sustain level, release s], a level, and touches.
+const INSTRUMENTS = {
+  guitar:  { sample: 'guitar', adsr: [0.008, 0.5, 0.65, 0.12], level: 0.30, vibrato: 14 },
+  chug:    { sample: 'guitar', adsr: [0.004, 0.06, 0.4, 0.04], level: 0.24 },
+  organ:   { sample: 'organ', adsr: [0.004, 0.08, 0.8, 0.05], level: 0.22 },
+  brass:   { sample: 'brass', adsr: [0.035, 0.3, 0.75, 0.1], level: 0.24, vibrato: 10 },
+  whistle: { sample: 'whistle', adsr: [0.05, 0.3, 0.8, 0.12], level: 0.30, vibrato: 22, scoop: true },
+  bass:    { sample: 'bass', adsr: [0.004, 0.35, 0.55, 0.07], level: 0.50 },
+  strings: { sample: 'strings', adsr: [0.22, 0.6, 0.85, 0.45], level: 0.13 },
+  epiano:  { sample: 'epiano', adsr: [0.002, 1, 1, 0.25], level: 0.24 },
+  pluck:   { sample: 'pluck', adsr: [0.001, 2, 1, 0.2], level: 0.30 },
+  K: { sample: 'kick', adsr: [0, 1, 1, 0.05], level: 0.55 },
+  S: { sample: 'snare', adsr: [0, 1, 1, 0.05], level: 0.38 },
+  h: { sample: 'hat', adsr: [0, 1, 1, 0.03], level: 0.16 },
+  C: { sample: 'crash', adsr: [0, 2, 1, 0.3], level: 0.20 },
+  B: { sample: 'brush', adsr: [0, 1, 1, 0.05], level: 0.20 },
+  R: { sample: 'rim', adsr: [0, 1, 1, 0.03], level: 0.22 },
+  T: { sample: 'tom', adsr: [0, 1, 1, 0.08], level: 0.42 }
+};
+// Where each part of a song sits: stereo pan and how much goes to the echo.
+const BUSES = { p1: [-0.2, 0.5], p2: [0.35, 0.35], tri: [0, 0.06], noise: [0.08, 0.16], pad: [-0.1, 0.55], sfx: [0, 0.22] };
+
 const apu = {
-  ctx: null, master: null, voices: {}, ducks: {}, waves: {}, sfxBusy: {}, noiseBufs: {},
+  ctx: null, master: null, buses: {}, samples: {}, voices: {}, sfxBusy: {}, noiseBufs: {}, waves: {},
   wake() {
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
@@ -714,9 +817,47 @@ const apu = {
   },
   build() {
     const c = this.ctx;
+    // Out: a gentle limiter, so stacked notes and explosions don't clip.
+    const limit = c.createDynamicsCompressor();
+    limit.threshold.value = -12; limit.knee.value = 10; limit.ratio.value = 4;
+    limit.attack.value = 0.004; limit.release.value = 0.2;
+    limit.connect(c.destination);
     this.master = c.createGain();
     this.master.gain.value = 0.9;
-    this.master.connect(c.destination);
+    this.master.connect(limit);
+    // The dry mix, softened at the top like the DSP's Gaussian interpolation.
+    const soften = c.createBiquadFilter();
+    soften.type = 'lowpass'; soften.frequency.value = 10500; soften.Q.value = 0.5;
+    soften.connect(this.master);
+    // The echo unit: a delay fed back through a filter, as the DSP's eight-tap FIR does.
+    this.echo = c.createGain();
+    const delay = c.createDelay(1), fir = c.createBiquadFilter(), low = c.createBiquadFilter(), feedback = c.createGain(), wet = c.createGain();
+    delay.delayTime.value = 0.208;
+    fir.type = 'lowpass'; fir.frequency.value = 3400; fir.Q.value = 0.4;
+    low.type = 'highpass'; low.frequency.value = 140;
+    feedback.gain.value = 0.42;
+    wet.gain.value = 0.34;
+    this.echo.connect(delay);
+    delay.connect(fir).connect(low);
+    low.connect(feedback).connect(delay);
+    low.connect(wet).connect(this.master);
+    // A bus for each part: pan, then dry out and a send to the echo.
+    for (const name in BUSES) {
+      const [pan, send] = BUSES[name], input = c.createGain(), s = c.createGain();
+      let out = input;
+      if (c.createStereoPanner) { const p = c.createStereoPanner(); p.pan.value = pan; input.connect(p); out = p; }
+      out.connect(soften);
+      s.gain.value = send;
+      out.connect(s).connect(this.echo);
+      this.buses[name] = input;
+    }
+    // The samples, as audio buffers at the DSP's rate.
+    for (const [k, s] of Object.entries(makeSamples())) {
+      const buf = c.createBuffer(1, s.data.length, SNES_RATE);
+      buf.getChannelData(0).set(s.data);
+      this.samples[k] = { buf, base: s.base, loopStart: s.loopStart };
+    }
+    // The effect voices: a pulse wave and the DSP's 15-bit noise generator.
     const harmonics = 48;
     const pulse = duty => {
       const re = new Float32Array(harmonics), im = new Float32Array(harmonics);
@@ -727,20 +868,6 @@ const apu = {
       return c.createPeriodicWave(re, im);
     };
     this.waves = { 0.125: pulse(0.125), 0.25: pulse(0.25), 0.5: pulse(0.5) };
-    // The NES triangle is 32 steps of a 4-bit counter: a slightly gritty triangle.
-    const steps = [];
-    for (let i = 0; i < 32; i++) steps.push(i < 16 ? 15 - i : i - 16);
-    const re = new Float32Array(harmonics), im = new Float32Array(harmonics);
-    for (let n = 1; n < harmonics; n++) {
-      for (let i = 0; i < 32; i++) {
-        const a = 2 * Math.PI * n * (i + 0.5) / 32, v = steps[i] / 7.5 - 1;
-        re[n] += v * Math.cos(a) / 16;
-        im[n] += v * Math.sin(a) / 16;
-      }
-    }
-    this.waves.tri = c.createPeriodicWave(re, im);
-    // Noise: a 15-bit shift register, one step per sample; long mode hisses,
-    // short mode (93 steps) buzzes metallically.
     const lfsr = (tap, length) => {
       const buf = c.createBuffer(1, length, c.sampleRate), d = buf.getChannelData(0);
       let r = 1;
@@ -753,12 +880,10 @@ const apu = {
     };
     this.noiseBufs = { long: lfsr(1, 32767), short: lfsr(6, 93) };
     const make = (name, kind, level) => {
-      const out = c.createGain();          // envelope
+      const out = c.createGain();
       out.gain.value = 0;
-      const duck = c.createGain();          // muted while a sound effect borrows the channel
-      out.connect(duck).connect(this.master);
-      duck.gain.value = 1;
-      const v = { kind, out, duck, level };
+      out.connect(this.buses.sfx);
+      const v = { kind, out, level };
       if (kind === 'noise') {
         v.srcs = {};
         v.gains = {};
@@ -775,21 +900,50 @@ const apu = {
         }
       } else {
         v.osc = c.createOscillator();
-        v.osc.setPeriodicWave(kind === 'tri' ? this.waves.tri : this.waves[0.5]);
+        v.osc.setPeriodicWave(this.waves[0.5]);
         v.osc.connect(out);
         v.osc.start();
         v.duty = 0.5;
       }
       this.voices[name] = v;
     };
-    make('p1', 'pulse', 0.13);
-    make('p2', 'pulse', 0.08);
-    make('tri', 'tri', 0.19);
-    make('noise', 'noise', 0.11);
     make('sfxPulse', 'pulse', 0.10);
     make('sfxNoise', 'noise', 0.12);
   },
-  // Set a voice at time t: frequency (Hz) for pulse/triangle, clock rate
+  // A note on a sampled instrument at time t, on one of the buses. Returns
+  // what's needed to cut it short: { src, env, end }.
+  play(name, freq, t, dur, vol = 1, bus = 'p1') {
+    const ins = INSTRUMENTS[name], s = ins && this.samples[ins.sample];
+    if (!s) return null;
+    const c = this.ctx, src = c.createBufferSource(), env = c.createGain();
+    src.buffer = s.buf;
+    if (s.loopStart !== undefined) { src.loop = true; src.loopStart = s.loopStart / SNES_RATE; src.loopEnd = s.buf.duration; }
+    const rate = freq / s.base;
+    if (ins.scoop) {                       // slides up into the note from a little below
+      src.playbackRate.setValueAtTime(rate * 0.94, t);
+      src.playbackRate.linearRampToValueAtTime(rate, t + 0.07);
+    } else src.playbackRate.setValueAtTime(rate, t);
+    if (ins.vibrato && dur > 0.3 && src.detune) {   // vibrato that comes in once the note has settled
+      const lfo = c.createOscillator(), depth = c.createGain();
+      lfo.frequency.value = 5.4;
+      depth.gain.setValueAtTime(0, t);
+      depth.gain.linearRampToValueAtTime(ins.vibrato, t + 0.3);
+      lfo.connect(depth).connect(src.detune);
+      lfo.start(t);
+      lfo.stop(t + dur + ins.adsr[3] * 3);
+    }
+    const [a, d, sus, r] = ins.adsr, peak = vol * ins.level, off = t + Math.max(dur, a);
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(peak, t + a + 0.001);
+    env.gain.setTargetAtTime(peak * sus, t + a + 0.001, d / 3);
+    env.gain.setTargetAtTime(0, off, r / 3);
+    src.connect(env).connect(this.buses[bus] || this.buses.p1);
+    const end = off + r * 2 + 0.05;
+    src.start(t);
+    src.stop(end);
+    return { src, env, end };
+  },
+  // Set an effect voice at time t: frequency (Hz) for the pulse, clock rate
   // (0..1 of the sample rate) for noise; vol 0..1.
   set(name, t, freq, vol, opts = {}) {
     const v = this.voices[name];
@@ -817,9 +971,9 @@ const apu = {
     v.out.gain.setValueAtTime(0, t);
   },
   // A sound effect: steps of [freq or noise rate, seconds, volume?] on the
-  // effect pulse or noise voice. Arbitrated by priority like the old speaker.
+  // effect pulse or noise voice, arbitrated by priority.
   sfx(voice, steps, priority = 0, opts = {}) {
-    if (!this.ctx || !this.voices.p1) return;
+    if (!this.ctx || !this.voices.sfxPulse) return;
     const now = this.ctx.currentTime, busy = this.sfxBusy[voice];
     if (busy && now < busy.until && priority < busy.priority) return;
     this.cut(voice, now);
@@ -830,11 +984,6 @@ const apu = {
     }
     this.set(voice, t, 0, 0);
     this.sfxBusy[voice] = { until: t, priority };
-    // The music's own voice of that kind falls silent meanwhile.
-    const duck = this.voices[voice === 'sfxPulse' ? 'p2' : 'noise'].duck.gain;
-    duck.cancelScheduledValues(now);
-    duck.setValueAtTime(0, now);
-    duck.setValueAtTime(1, t + 0.02);
   },
   silence() {
     if (!this.ctx) return;
@@ -935,9 +1084,12 @@ const speaker = {
 };
 
 // ---------------------------------------------------------------- music
-// An original swamp-rock theme in C# minor at about 128 beats a minute:
-// a chugging chromatic triangle bass, a 25% pulse lead with vibrato, 12.5%
-// off-beat chord stabs, and noise drums. Notes are "name:sixteenths".
+// Songs are parts written as "name:sixteenths" (r is a rest; drums are letters:
+// K kick, S snare, h hat, C crash, B brush, R rim, T tom). Each part plays one
+// of the sampled INSTRUMENTS, chosen per song in SONGS below.
+// "Theme": an original swamp-rock tune in C# minor at about 128 beats a
+// minute: a chugging chromatic bass, an overdriven guitar lead with vibrato,
+// off-beat organ stabs, and drums.
 const NOTE_INDEX = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const midiOf = name => {
   const m = /^([A-G])(#|b)?(-?\d)$/.exec(name);
@@ -996,7 +1148,7 @@ function themeDrums() {
   const groove = 'K:2 h:2 S:2 h:2 K:2 K:1 h:1 S:2 h:1 h:1';
   const fill = 'K:2 h:2 S:2 h:2 S:1 S:1 S:1 S:1 S:1 S:1 S:1 S:1';
   const out = [];
-  for (let bar = 0; bar < 16; bar++) out.push(bar % 8 === 7 ? fill : groove);
+  for (let bar = 0; bar < 16; bar++) out.push((bar % 8 === 0 ? 'C:0 ' : '') + (bar % 8 === 7 ? fill : groove));
   return out.join(' ');
 }
 // ---- "Crusher": an original D-minor metal grind at 100 bpm, in the spirit of
@@ -1036,7 +1188,7 @@ function crushDrums() {
   const groove = 'K:1 K:1 r:2 S:4 K:1 K:1 K:2 S:4';
   const fill = 'K:1 K:1 r:2 S:4 K:1 K:1 S:2 S:1 S:1 S:2';
   const out = [];
-  for (let bar = 0; bar < 16; bar++) out.push(bar % 8 === 7 ? fill : groove);
+  for (let bar = 0; bar < 16; bar++) out.push((bar % 8 === 0 ? 'C:0 ' : '') + (bar % 8 === 7 ? fill : groove));
   return out.join(' ');
 }
 
@@ -1076,42 +1228,88 @@ function trapDrums() {
   return out.join(' ');
 }
 
+// ---- "Sundown": the title song, original. A lazy campfire tune in D at 78 bpm
+// for the ranger on his log: a whistled melody, a clean steel-string guitar
+// picking out the chords, soft strings, a round bass and brushed drums.
+const SUNDOWN_CHORDS = [   // root, and a minor third or not
+  ['D3', 0], ['D3', 0], ['C3', 0], ['G2', 0], ['D3', 0], ['D3', 0], ['B2', 1], ['A2', 0],
+  ['G2', 0], ['G2', 0], ['D3', 0], ['B2', 1], ['E3', 1], ['A2', 0], ['D3', 0], ['D3', 0]
+];
+const SUNDOWN_LEAD = `
+  r:4 F#4:2 A4:2 B4:4 A4:4     F#4:6 E4:2 D4:8
+  r:4 E4:2 G4:2 C5:4 B4:2 G4:2 A4:12 r:4
+  r:4 F#4:2 A4:2 D5:4 C#5:2 B4:2   A4:6 F#4:2 A4:8
+  r:2 B4:2 D5:4 F#5:4 E5:2 D5:2    E5:12 r:4
+  D5:4 B4:4 G4:4 B4:4          A4:6 G4:2 E4:8
+  F#4:4 A4:4 D5:6 E5:2         F#5:8 D5:8
+  E5:4 G5:4 F#5:2 E5:2 D5:4    C#5:4 E5:4 A4:8
+  D5:2 r:2 A4:2 F#4:2 E4:4 F#4:4   D4:12 r:4`;
+const third = minor => (minor ? 3 : 4);
+function sundownPicking() {                // eighth notes up and down the chord
+  const out = [];
+  for (const [root, minor] of SUNDOWN_CHORDS) {
+    const r = midiOf(root), m = third(minor);
+    for (const d of [0, 7, 12, 12 + m, 19, 12 + m, 12, 7]) out.push([r + d, 2]);
+  }
+  return asTokens(out);
+}
+function sundownBass() {
+  const out = [];
+  SUNDOWN_CHORDS.forEach(([root], bar) => {
+    const r = midiOf(root) - 12;
+    out.push([r, 6], [r + 7, 2], [r, 4], [bar === 15 ? r - 3 : r + 7, 4]);
+  });
+  return asTokens(out);
+}
+function sundownPad() {                    // one held chord a bar
+  return SUNDOWN_CHORDS.map(([root, minor]) => {
+    const r = midiOf(root) + 12;
+    return [r, r + third(minor), r + 7].map(n => 'm' + n).join('+') + ':16';
+  }).join(' ');
+}
+function sundownDrums() {
+  const groove = 'K:2 B:2 R:2 B:2 K:2 K:2 R:2 B:2';
+  const fill = 'K:2 B:2 R:2 B:2 T:2 T:1 T:1 R:2 R:2';
+  const out = [];
+  for (let bar = 0; bar < 16; bar++) out.push((bar === 0 ? 'C:0 ' : '') + (bar % 8 === 7 ? fill : groove));
+  return out.join(' ');
+}
+
 // The level music changes every two levels: theme, crusher, traps, and round again.
 const LEVEL_SONGS = ['theme', 'crusher', 'traps'];
 const levelSong = () => LEVEL_SONGS[Math.floor((level - 1) / 2) % LEVEL_SONGS.length];
 
+// Each song's parts, and the instrument each part plays (inst). A note can be
+// a chord: "D4+F#4+A4:16". short: parts played staccato, at most that many seconds.
 const SONGS = {
-  theme: { loop: true, tempo: 128, voices: { p1: THEME_LEAD, p2: themeStabs(), tri: themeBass(), noise: themeDrums() } },
-  crusher: { loop: true, tempo: 100, lead: 0.5, stab: { duty: 0.125, len: 0.05, vol: 0.6 },
+  title: { loop: true, tempo: 78, inst: { p1: 'whistle', p2: 'pluck', tri: 'bass', pad: 'strings' },
+           voices: { p1: SUNDOWN_LEAD, p2: sundownPicking(), tri: sundownBass(), pad: sundownPad(), noise: sundownDrums() } },
+  theme: { loop: true, tempo: 128, inst: { p1: 'guitar', p2: 'organ', tri: 'bass' }, short: { p2: 0.1 },
+           voices: { p1: THEME_LEAD, p2: themeStabs(), tri: themeBass(), noise: themeDrums() } },
+  crusher: { loop: true, tempo: 100, inst: { p1: 'brass', p2: 'chug', tri: 'bass' }, short: { p2: 0.09 },
              voices: { p1: CRUSH_LEAD, p2: crushChugs(), tri: crushBass(), noise: crushDrums() } },
-  traps: { loop: true, tempo: 84, lead: 0.5, stab: { duty: 0.25, len: 0.16, vol: 0.32 },
+  traps: { loop: true, tempo: 84, inst: { p1: 'strings', p2: 'epiano', tri: 'bass' }, vol: { p1: 1.8, p2: 0.8 },
            voices: { p1: TRAP_LEAD, p2: trapArps(), tri: trapBass(), noise: trapDrums() } },
-  escape: { loop: false, tempo: 150, voices: {
+  escape: { loop: false, tempo: 150, inst: { p1: 'brass', p2: 'brass', tri: 'bass' }, voices: {
     p1: 'C#5:2 E5:2 G#5:2 C#6:6 B5:2 C#6:12',
     p2: 'G#4:2 C#5:2 E5:2 G#5:6 F#5:2 G#5:12',
     tri: 'C#3:2 E3:2 G#3:2 A3:6 B3:2 C#3:12',
-    noise: 'K:2 K:2 K:2 S:6 S:2 K:12' } },
-  death: { loop: false, tempo: 110, voices: {
+    noise: 'K:2 K:2 K:2 S:6 S:2 C:0 K:12' } },
+  death: { loop: false, tempo: 110, inst: { p1: 'strings', tri: 'bass' }, vol: { p1: 1.8 }, voices: {
     p1: 'G#4:3 G4:3 F#4:3 F4:3 E4:12',
     tri: 'C#3:3 C3:3 B2:3 A#2:3 A2:12',
-    noise: 'S:3 r:9 K:12' } }
-};
-const DRUMS = {                                   // noise rate, seconds, volume, short mode
-  K: { steps: decay(0.06, 0.09, 1, 4, 0.02) },
-  S: { steps: decay(0.32, 0.11, 0.9, 4, 0.22) },
-  h: { steps: [[1, 0.025, 0.45]] }
+    noise: 'S:3 r:9 T:0 K:12' } }
 };
 const music = {
-  on: true, song: null, name: null, start: 0, timer: null, next: {},
+  on: true, song: null, name: null, start: 0, timer: null, next: {}, live: [],
   play(name, tempoScale = 1) {
-    if (!apu.ctx || !apu.voices.p1) return;
+    if (!apu.ctx || !apu.buses.p1) return;
     this.stop();
     const def = SONGS[name];
     const secPer16 = 60 / (def.tempo * tempoScale) / 4;
     this.song = { def, secPer16, voices: {}, length: 0 };
     for (const v in def.voices) {
-      const src = v === 'tri' && name === 'theme' ? def.voices[v] : def.voices[v];
-      const parsed = parseVoice(src);
+      const parsed = parseVoice(def.voices[v]);
       this.song.voices[v] = parsed;
       this.song.length = Math.max(this.song.length, parsed.length);
     }
@@ -1126,9 +1324,15 @@ const music = {
     clearInterval(this.timer);
     this.timer = null;
     this.name = null;
-    if (!apu.ctx || !apu.voices.p1) return;
+    this.song = null;
+    if (!apu.ctx) return;
     const now = apu.ctx.currentTime;
-    for (const v of ['p1', 'p2', 'tri', 'noise']) apu.cut(v, now);
+    for (const n of this.live) {             // fade out whatever is sounding or still to come
+      n.env.gain.cancelScheduledValues(now);
+      n.env.gain.setTargetAtTime(0, now, 0.02);
+      try { n.src.stop(now + 0.12); } catch (e) { /* already stopped */ }
+    }
+    this.live = [];
   },
   jingle(name) {
     if (!this.on) return this.stop();
@@ -1139,8 +1343,10 @@ const music = {
     if (!this.on) this.stop();
   },
   schedule() {
-    const s = this.song, horizon = apu.ctx.currentTime + 0.2;
+    const s = this.song;
     if (!s) return;
+    const now = apu.ctx.currentTime, horizon = now + 0.2;
+    this.live = this.live.filter(n => n.end > now);
     let finished = true;
     for (const v in s.voices) {
       const { events, length } = s.voices[v], cur = this.next[v];
@@ -1151,42 +1357,29 @@ const music = {
           cur.loop++;
         }
         const ev = events[cur.i];
-        const t = this.start + (ev.at + cur.loop * s.length) * s.secPer16;
+        const t = this.start + (ev.at + cur.loop * length) * s.secPer16;
         if (t > horizon) break;
         this.note(v, ev, t, s.secPer16);
         cur.i++;
       }
       if (s.def.loop || cur.i < events.length) finished = false;
     }
-    if (finished && apu.ctx.currentTime > this.start + s.length * s.secPer16) this.stop();
+    if (finished && now > this.start + s.length * s.secPer16 + 0.5) this.stop();
   },
   note(v, ev, t, secPer16) {
-    const dur = ev.len * secPer16;
-    if (v === 'noise') {
-      const drum = DRUMS[ev.what];
-      let tt = t;
-      for (const [rate, d, vol] of drum.steps) { apu.set('noise', tt, rate, vol); tt += d; }
-      apu.set('noise', tt, 0.1, 0);
+    const def = this.song.def;
+    if (v === 'noise') {                     // drums: each letter is a drum sample
+      const n = apu.play(ev.what, 1, t, 0.05, 1, 'noise');
+      if (n) this.live.push(n);
       return;
     }
-    const midi = ev.what[0] === 'm' ? +ev.what.slice(1) : midiOf(ev.what);
-    const f = hz(midi);
-    if (v === 'tri') {                         // no volume control on the triangle: just on and off
-      apu.set('tri', t, f, 1);
-      apu.set('tri', t + dur * 0.85, f, 0);
-    } else if (v === 'p2') {                   // short staccato chord stabs
-      const st = this.song.def.stab || { duty: 0.125, len: 0.07, vol: 0.7 };
-      apu.set('p2', t, f, st.vol, { duty: st.duty });
-      apu.set('p2', t + Math.min(dur, st.len), f, 0);
-    } else {                                   // the lead: a little attack, then vibrato on long notes
-      apu.set('p1', t, f, 1, { duty: this.song.def.lead || 0.25 });
-      apu.set('p1', t + 0.04, f, 0.8);
-      if (dur > 0.25) {
-        for (let k = 0, tt = t + 0.14; tt < t + dur * 0.9; k++, tt += 1 / 30) {
-          apu.set('p1', tt, f * (1 + 0.006 * Math.sin(k * 1.4)), Math.max(0.45, 0.8 - k * 0.02));
-        }
-      }
-      apu.set('p1', t + dur * 0.9, f, 0);
+    const short = def.short && def.short[v];
+    const dur = short ? Math.min(short, ev.len * secPer16) : ev.len * secPer16 * 0.92;
+    const inst = (def.inst && def.inst[v]) || 'guitar', vol = (def.vol && def.vol[v]) || 1;
+    for (const name of ev.what.split('+')) {
+      const midi = name[0] === 'm' ? +name.slice(1) : midiOf(name);
+      const n = apu.play(inst, hz(midi), t, dur, vol, v);
+      if (n) this.live.push(n);
     }
   }
 };
@@ -1195,14 +1388,17 @@ const music = {
 // Keyboard and touch each keep their own "held" set; a press of either also
 // leaves a tap, so a press shorter than one tick still counts.
 const keyHeld = { left: false, right: false, up: false, down: false };
-const touchHeld = { left: false, right: false, up: false, down: false, jump: false, chute: false, knife: false, music: false };
-const tapped = { help: false, start: false, left: false, right: false, up: false, down: false, jump: false, chute: false, knife: false, music: false, help: false };
+const touchHeld = { left: false, right: false, up: false, down: false, jump: false, chute: false, knife: false, blanket: false, music: false };
+const tapped = { help: false, start: false, left: false, right: false, up: false, down: false, jump: false, chute: false, knife: false, blanket: false, music: false };
+// Ctrl shoots, Alt pulls the chute, Shift throws the blanket. X and P still
+// work too: on a Mac, Ctrl with an arrow is a system shortcut.
 const KEYS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Space: 'jump', Enter: 'jump',
+               ControlLeft: 'knife', ControlRight: 'knife', AltLeft: 'chute', AltRight: 'chute', ShiftLeft: 'blanket', ShiftRight: 'blanket',
                KeyP: 'chute', KeyX: 'knife', KeyK: 'knife', KeyM: 'music', KeyH: 'help' };
 
 addEventListener('keydown', e => {
   const key = KEYS[e.code];
-  if (!key || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (!key || e.metaKey) return;          // anything else, Ctrl+R and the like, is left to the browser
   e.preventDefault();
   speaker.wake();
   if (e.repeat) return;
@@ -1220,6 +1416,7 @@ canvas.addEventListener('pointerdown', e => {
 });
 addEventListener('keyup', e => {
   const key = KEYS[e.code];
+  if (key) e.preventDefault();            // a lone Alt would otherwise open the browser's menu
   if (key in keyHeld) keyHeld[key] = false;
 });
 
@@ -1233,7 +1430,7 @@ function readTouches(e) {
     fitScreen();
   }
   // Which button is under each finger now; sliding between arrows works.
-  const now = { left: false, right: false, up: false, down: false, jump: false, chute: false, knife: false, music: false };
+  const now = { left: false, right: false, up: false, down: false, jump: false, chute: false, knife: false, blanket: false, music: false };
   for (const t of e.touches) {
     const el = document.elementFromPoint(t.clientX, t.clientY);
     const btn = el && el.closest('[data-key]');
@@ -1288,8 +1485,9 @@ function drawHelp() {
   const rows = [
     ['PAUSED', YELLOW],
     [isTouch ? '< > WALK  V DUCK  JUMP, X2 HEEL CLICK' : '< > WALK  V DUCK  SPACE JUMP, X2 HEEL CLICK', WHITE],
-    [isTouch ? 'SHOOT. HOLD ^ OR V TO AIM UP OR DOWN' : 'X SHOOT. HOLD ^ OR V TO AIM UP OR DOWN', WHITE],
-    [isTouch ? 'CHUTE ANY TIME IN THE AIR. ENDLESS CHUTES' : 'P PULLS A CHUTE IN THE AIR. ENDLESS CHUTES', CYAN],
+    [isTouch ? 'SHOOT. HOLD ^ OR V TO AIM UP OR DOWN' : 'CTRL SHOOTS. HOLD ^ OR V TO AIM UP OR DOWN', WHITE],
+    [isTouch ? 'BLANKET SMOTHERS SMALL FIRES JUST AHEAD' : 'SHIFT: BLANKET SMOTHERS SMALL FIRES AHEAD', ORANGE],
+    [isTouch ? 'CHUTE ANY TIME IN THE AIR. ENDLESS CHUTES' : 'ALT PULLS A CHUTE IN THE AIR. ENDLESS CHUTES', CYAN],
     ['^ V ON THE LADDER: UP AND DOWN AS YOU PLEASE', CYAN],
     ['GET DOWN, THEN REACH THE TRUCK WHEN IT COMES', CYAN],
     ['KICK FUEL DRUMS. SHOOT OR BURN THEM TO BLOW', ORANGE],
@@ -1299,7 +1497,7 @@ function drawHelp() {
     [isTouch ? 'TAP THE NOTE FOR MUSIC ON/OFF' : 'M MUSIC ON/OFF', YELLOW],
     [isTouch ? 'TAP TO GO BACK' : 'H TO GO BACK', YELLOW]
   ];
-  rows.forEach(([str, c], i) => text(str, (W - (str.length * 6 - 1)) >> 1, 26 + i * 12, c));
+  rows.forEach(([str, c], i) => text(str, (W - (str.length * 6 - 1)) >> 1, 25 + i * 11, c));
 }
 // Up, up, down, down, right, right, left, left: no damage and endless shells.
 let god = false, codeSeq = '';
@@ -1322,7 +1520,7 @@ function respawn() {
   player = { state: 'roof', x: TOWER_X, y: ROOF_Y, vx: 0, vy: 0, kx: 0, air: false, jumps: 0, heel: 0,
              blaze: 0, invulnerable: 0, burns: 0, hasChute: true, chuteArmed: false, exploded: false, beenDown: false,
              facing: 1, walking: false, age: 0, ladderT: 0, slash: 0, slashCooldown: 0, slashHit: [],
-             stab: 'side', duck: false, lift: 0, liftDir: 0, shells: SHELLS, landT: 0, pumpT: 0 };
+             stab: 'side', duck: false, lift: 0, liftDir: 0, shells: SHELLS, landT: 0, pumpT: 0, blanket: null, throwT: 0 };
   bits = [];
   fireballs = [];
   towerFires = [];
@@ -2453,6 +2651,68 @@ function updateGun(up, down) {
   else if (p.stab === 'side' && !p.air) p.kx = -p.facing * 0.6;
 }
 
+// The fire blanket: thrown down just ahead of the ranger, it smothers the
+// small fires on the floor there at once and knocks bigger ones back. It lies
+// a moment, then he gathers it up and can throw it again.
+const BLANKET_FLY = 4, BLANKET_LIE = 16, BLANKET_BACK = 4;
+const BLANKET_AHEAD = 9, BLANKET_HALF = 6, BLANKET_SMALL = 0.5, BLANKET_KNOCK = 0.45, BLANKET_SPARK = 0.15;
+const BLANKET_INK = ['D8D4C8', 'A09C90', '5C5A54'].map(tone);
+function throwBlanket() {
+  const p = player;
+  if (!tapped.blanket || p.blanket || p.air || p.blaze > 0 || !(p.state === 'roof' || p.state === 'ground')) return;
+  let x = p.x + p.facing * BLANKET_AHEAD;
+  if (p.state === 'roof') x = Math.max(TOWER_X - ROOF_HALF + BLANKET_HALF, Math.min(TOWER_X + ROOF_HALF - BLANKET_HALF, x));
+  p.blanket = { x, y: p.state === 'roof' ? ROOF_Y : groundAt(x), from: { x: p.x + p.facing * 4, y: p.y - 7 }, t: 0 };
+  p.throwT = 5;
+  speaker.swish();
+}
+function smother(b, landing) {
+  let out = 0;
+  for (const f of towerFires) {
+    if (Math.abs(f.x - b.x) > BLANKET_HALF + 1 || f.y < b.y - 8 || f.y > b.y + 2) continue;
+    if (f.s <= (landing ? BLANKET_SMALL : BLANKET_SPARK)) f.out = true;
+    else if (landing) f.s -= BLANKET_KNOCK;
+    else continue;
+    out++;
+    for (let i = 0; i < 3; i++) bits.push({ x: f.x, y: b.y - 2, vx: (Math.random() - 0.5) * 0.8, vy: -0.4 - Math.random() * 0.5, c: i ? GREY : LGREY, size: 1, life: 12 + i * 4 });
+  }
+  if (out) {
+    towerFires = towerFires.filter(f => !f.out);
+    speaker.hiss();
+  }
+  return out;
+}
+function updateBlanket() {
+  const p = player;
+  if (p.throwT > 0) p.throwT--;
+  throwBlanket();
+  const b = p.blanket;
+  if (!b) return;
+  b.t++;
+  if (b.t === BLANKET_FLY && !smother(b, true)) speaker.land();
+  else if (b.t > BLANKET_FLY && b.t < BLANKET_FLY + BLANKET_LIE) smother(b, false);   // and any new spark under it
+  if (b.t >= BLANKET_FLY + BLANKET_LIE + BLANKET_BACK || !ALIVE.includes(p.state)) p.blanket = null;
+}
+function drawBlanket(b) {
+  const [lit, mid, dark] = BLANKET_INK;
+  if (b.t < BLANKET_FLY) {                 // in the air, unfolding as it goes
+    const k = b.t / BLANKET_FLY, x = b.from.x + (b.x - b.from.x) * k, y = b.from.y + (b.y - 2 - b.from.y) * k - 4 * Math.sin(Math.PI * k);
+    const w = 2 + Math.round(k * 8);
+    rect(Math.round(x - w / 2), Math.round(y) - 1, w, 1, lit);
+    rect(Math.round(x - w / 2), Math.round(y), w, 1, dark);
+    return;
+  }
+  const back = b.t - BLANKET_FLY - BLANKET_LIE;      // gathered up at the end
+  const half = back > 0 ? Math.max(1, Math.round(BLANKET_HALF * (1 - back / BLANKET_BACK))) : BLANKET_HALF;
+  const x0 = Math.round(b.x) - half, y = Math.round(b.y), w = half * 2 + 1;
+  rect(x0, y - 2, w, 1, lit);              // flat on the floor, lumpy where it's smothering something
+  rect(x0, y - 1, w, 1, mid);
+  for (let i = 2; i < w - 1; i += 4) plot(x0 + i, y - 3, lit);
+  for (let i = 4; i < w - 1; i += 4) plot(x0 + i, y - 2, mid);
+  plot(x0, y - 1, dark);
+  plot(x0 + w - 1, y - 1, dark);
+}
+
 const shotHits = new Map();                             // "shot,animal" -> pellets landed
 function updatePellets() {
   for (const b of pellets) {
@@ -2585,8 +2845,17 @@ function titleTick() {
     q.life--;
   }
   puffs = puffs.filter(q => q.life > 0);
-  if (tapped.jump || tapped.start) startGame();
+  // Browsers only allow sound after a key or a tap, so the first press brings
+  // in the title song and the next starts the game.
+  if (tapped.music) music.toggle();
+  const press = tapped.jump || tapped.start;
+  if (press && music.on && !titleHeard && apu.ctx) {
+    titleHeard = true;
+    music.play('title');
+  } else if (press) startGame();
+  else if (music.on && titleHeard && !music.name && apu.ctx) music.play('title');   // music switched back on
 }
+let titleHeard = false;
 
 // The logo: big italic pixel letters, white-hot at the bottom, with flames licking off the tops.
 const LOGO_Y = 14, LOGO_SCALE = 4;
@@ -2668,7 +2937,8 @@ function drawTitle() {
   }
   drawLogo();
   if (god) text('GOD MODE', 4, 190, titleT & 8 ? YELLOW : WHITE);
-  centered('ENTER', 184, titleT & 8 ? YELLOW : WHITE);
+  const prompt = titleHeard || !music.on ? (isTouch ? 'TAP TO START' : 'ENTER') : (isTouch ? 'TAP FOR SOUND' : 'ENTER FOR SOUND');
+  centered(prompt, 184, titleT & 8 ? YELLOW : WHITE);
   drawHelpButton();
   if (paused) drawHelp();
   for (let i = 0; i < frame.length; i++) pixels[i] = PALETTE[frame[i]];
@@ -2878,6 +3148,7 @@ function tick() {
   }
 
   updateGun(up, down);
+  updateBlanket();
   updateAnimals();
   updateRings();
   if (started && alive) {
@@ -3269,6 +3540,7 @@ function drawPlayer() {
     const teeter = p.state === 'roof' && !p.air && Math.abs(p.x - TOWER_X) > ROOF_HALF - 4;
     pose = p.duck ? (p.slash > 0 && p.stab === 'low' ? 'duckSlash' : 'duck')
       : p.slash > 0 ? (p.stab === 'up' ? 'stabUp' : p.stab === 'down' ? 'stabDown' : p.slash >= GUN_TICKS - 1 ? 'fire' : 'aim')
+      : p.throwT > 0 ? 'throw'
       : p.heel > 0 ? 'heel'
       : p.air ? (p.vy < 0.6 ? 'jump' : 'drop')
       : p.landT > 0 ? 'land'
@@ -3306,7 +3578,7 @@ function drawPlayer() {
     const { rows, colours } = RANGER[pose];
     sprite(rows, p.x, p.y - rows.length, turns, flip, (i, j) => colours[j][i]);
     if (pose === 'heel' && p.heel > 6) { plot(p.x - 2, p.y + 1, YELLOW); plot(p.x + 2, p.y + 1, YELLOW); plot(p.x, p.y + 2, WHITE); }
-    if (p.state === 'roof' || p.state === 'ground' || p.slash > 0) drawGun(p);
+    if ((p.state === 'roof' || p.state === 'ground' || p.slash > 0) && pose !== 'throw') drawGun(p);   // slung while both hands throw
   }
 }
 
@@ -3391,6 +3663,7 @@ function draw() {
     plot(+x, +y, c);
   }
   for (const f of towerFires) drawTowerFire(f);
+  if (player.blanket) drawBlanket(player.blanket);
   if (truck) drawTruck(truck);
   for (const s of drops) drawDrop(s);
   for (const d of drums) drawDrum(d);
