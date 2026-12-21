@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="theme-color" content="#000000">
 <title>Fire Tower</title>
-<meta name="claude:search" content="A retro arcade game in the four-colour CGA style of the old PC game Sopwith. A forest ranger on a fire lookout tower dodges fireballs from a spreading forest fire, double-jumps with a heel click, fights off a climbing black bear and a dive-bombing eagle with a hunting knife, earns a parachute, and escapes to a rescue truck before the burning tower or a third blaze finishes them. Plays with arrow keys, space, X and P, or on-screen buttons on a phone.">
+<meta name="claude:search" content="A retro arcade game in the four-colour CGA style of the old PC game Sopwith. A forest ranger on a fire lookout tower dodges fireballs from a spreading forest fire, double-jumps with a heel click, ducks, slashes and stabs with a hunting knife against a bear, an eagle, a wolverine, wolves, rattlesnakes, a rabid marmot, a moose with flaming antlers, a mountain lion and a psychic sasquatch, earns a parachute, and escapes to a rescue truck before the burning tower or a third blaze finishes them. Plays with arrow keys, space, X and P, or on-screen buttons on a phone.">
 <style>
   html, body {
     margin: 0; height: 100%; background: #000; overflow: hidden;
@@ -27,21 +27,23 @@
   body.touch #pad {
     position: fixed; left: 0; right: 0; bottom: 0;
     display: flex; justify-content: space-between; align-items: flex-end;
-    padding: 14px calc(16px + env(safe-area-inset-right)) calc(18px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+    padding: 14px calc(12px + env(safe-area-inset-right)) calc(18px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
     pointer-events: none;
   }
-  .cluster { display: flex; gap: 12px; }
+  .cluster { display: flex; gap: 8px; }
   .btn {
     pointer-events: auto;
-    width: 66px; height: 70px; box-sizing: border-box;
+    width: 56px; height: 70px; box-sizing: border-box;
     display: flex; align-items: center; justify-content: center;
     background: #000; color: #FF55FF;
     border: 4px solid #55FFFF;
     font: bold 26px/1 "Courier New", monospace;
   }
-  .btn.jump { width: 90px; color: #FFFFFF; border-color: #FF55FF; font-size: 22px; }
-  .btn.knife { width: 70px; color: #FFFFFF; border-color: #55FFFF; font-size: 16px; }
+  .btn.jump { width: 76px; color: #FFFFFF; border-color: #FF55FF; font-size: 20px; }
+  .btn.knife { width: 62px; color: #FFFFFF; border-color: #55FFFF; font-size: 15px; }
   .btn.chute { width: auto; height: 44px; color: #55FFFF; border-color: #FFFFFF; font-size: 16px; }
+  .btn.half { height: 33px; font-size: 18px; }
+  .stack { display: flex; flex-direction: column; gap: 4px; }
   .btn.off { opacity: 0.3; }
   .btn.on { background: #FF55FF; color: #000; opacity: 1; }
   .cluster.actions { flex-direction: column; align-items: stretch; gap: 10px; }
@@ -49,6 +51,7 @@
     .cluster { gap: 8px; }
     .btn { width: 54px; height: 54px; font-size: 20px; }
     .btn.jump { width: 64px; height: 58px; font-size: 16px; }
+    .btn.half { height: 25px; font-size: 14px; }
     .btn.knife { width: 64px; height: 46px; font-size: 13px; }
     .cluster.actions .cluster { flex-direction: column; }
     .btn.chute { height: 34px; font-size: 13px; }
@@ -59,11 +62,15 @@
 <body>
 <div id="game">
   <canvas id="screen" width="320" height="200" data-key="jump"
-          aria-label="Fire Tower game. Arrow keys or the on-screen arrows walk; space or the jump button jumps; X or the knife button slashes; P or the chute button pulls the parachute."></canvas>
+          aria-label="Fire Tower game. Arrow keys or the on-screen arrows walk; down ducks; space or the jump button jumps; X or the knife button slashes; down or up in midair stabs down or up; P or the chute button pulls the parachute."></canvas>
 </div>
 <div id="pad" aria-hidden="true">
   <div class="cluster" id="arrows">
     <div class="btn" data-key="left">&#9664;</div>
+    <div class="stack">
+      <div class="btn half" data-key="up">&#9650;</div>
+      <div class="btn half" data-key="down">&#9660;</div>
+    </div>
     <div class="btn" data-key="right">&#9654;</div>
   </div>
   <div class="cluster actions" id="actions">
@@ -97,9 +104,10 @@ const RESTART_DELAY = 22;              // ticks before a restart is accepted
 
 const BURN_PER_MIN = 0.25;             // share of the forest that catches fire each minute
 const BURN_TICKS = 18.2 * 45;          // how long a tree burns before it is a charred snag
-const FIREBALL_GRAVITY = 0.13, FIREBALL_RADIUS = 2, MAX_FIREBALLS = 8;
-const LEVEL_STEP = 1.33;               // each level: fireballs 33% bigger and more numerous
-const SPEED_STEP = 1.08;               // ...but only 8% faster, so they stay lobs, not line drives
+const FIREBALL_GRAVITY = 0.08, FIREBALL_RADIUS = 2, MAX_FIREBALLS = 8;
+const FIREBALL_RATE = 0.6;             // fewer fireballs than at first: the animals are the danger now
+const LEVEL_STEP = 1.33;               // each level up to the 4th: fireballs 33% bigger and more numerous
+const MAX_FIREBALL_LEVEL = 4;          // ...and no more after that
 const JUMPS_FOR_CHUTE = 3;
 const CHUTE_SINK = 1.3, CHUTE_STEER = 1.3;
 
@@ -110,9 +118,10 @@ const TOWER_FIRE_SPREAD = 0.0012;      // per tick, once a fire is half grown
 const MAX_TOWER_FIRES = 40;
 const FIREBALL_IGNITES = 0.3;          // chance a fireball that lands on the tower starts a fire there
 
-const SLASH_TICKS = 6, SLASH_COOLDOWN = 10, SLASH_REACH = 14;
-const BEAR_HEARTS = 10, BEAR_WALK = 0.9, BEAR_CLIMB = 0.6, BEAR_ROOF_SPEED = 0.6, BEAR_SWIPE = 6;
+const SLASH_TICKS = 6, SLASH_COOLDOWN = 9, SLASH_REACH = 15, STAB_TICKS = 7, POGO_SPEED = 3.4;
 const EAGLE_HEARTS = 3, EAGLE_DIVE = 3.2, EAGLE_HIT = 4;
+const LEAP_GRAVITY = 0.3;
+const LIFT_TICKS = 26, LIFT_DRIFT = 1.3;   // the sasquatch's telekinesis
 
 const TRUCK_SECONDS = 30, TRUCK_DELAY_PER_LEVEL = 5;
 const PARK_X = TOWER_X - 54;
@@ -182,7 +191,7 @@ const FONT = {
   V:'hhhhha4', W:'hhhllla', X:'hha4ahh', Y:'hhha444', Z:'v1248gv',
   0:'ehjlphe', 1:'4c4444e', 2:'eh1248v', 3:'v2421he', 4:'26aiv22', 5:'vgu11he', 6:'68guhhe',
   7:'v124888', 8:'ehhehhe', 9:'ehhf12c', '<':'048v840', '>':'042v240', ':':'0cc0cc0',
-  '%':'pq248bj', '!':'4444404', '/':'11248gg', '+':'044v440', '-':'000v000'
+  '%':'pq248bj', '!':'4444404', '/':'11248gg', '+':'044v440', '-':'000v000', '^':'4ah0000'
 };
 function text(str, x, y, c) {
   for (const ch of str) {
@@ -216,19 +225,61 @@ const SPRITES = {
   flail: [...HEAD, '3.111.3', '.11111.', '..111..', '..111..', '..2.2..', '.2...2.', '.2...2.', '2.....2'],
   wave:  ['3.222.3', '3222223', '.13331.', '.13331.', '..111..', '..111..', '..111..', '..111..', '..2.2..', '..2.2..', '.2...2.', '2.....2'],
   hang:  ['3.222.3', '3222223', '3.333.3', '3.333.3', '.11111.', '..111..', '..111..', '..111..', '..2.2..', '..2.2..', '..2.2..', '.22.22.'],
-  slash: [...HEAD, '.111133', '3.111..', '..111..', '..111..', '..2.2..', '..2.2..', '..2.2..', '.22.22.']
+  slash: [...HEAD, '.111133', '3.111..', '..111..', '..111..', '..2.2..', '..2.2..', '..2.2..', '.22.22.'],
+  stabUp:   ['....3..', '..2223.', '2222223', '..333..', '..333..', '.11111.', '3.111..', '..111..', '..111..', '..2.2..', '.22.22.', '.......'],
+  stabDown: [...HEAD, '.11111.', '3.111..', '..1113.', '..111..', '..2.23.', '.22.22.', '.......', '.......'],
+  duck:      ['..222..', '2222222', '..333..', '.11111.', '3.111.3', '.22122.', '22...22'],
+  duckSlash: ['..222..', '2222222', '..333..', '.11111.', '3.11133', '.22122.', '22...22']
 };
-// A black bear (black fill, white outline, magenta eye) and a bald eagle; both face right.
-const BEAR = {
-  walk1: ['.........3.3.', '.33333333000.', '3000000000203', '3000000000003', '3000000000333', '.3000000003..', '.30.30..30.3.', '.33.33..33.33'],
-  walk2: ['.........3.3.', '.33333333000.', '3000000000203', '3000000000003', '3000000000333', '.3000000003..', '..30.30.30.3.', '..33.33.33.33'],
-  climb1: ['.3.....3.', '.3333333.', '300000003', '330000033', '300000003', '300000003', '.3000003.', '.3000003.', '330000033', '3.3...3.3', '33.....33'],
-  climb2: ['.3.....3.', '.3333333.', '330000033', '300000003', '300000003', '300000003', '.3000003.', '.3000003.', '330000033', '33.....33', '3.3...3.3']
+// The animals, all facing right. 0 is a black fill (so they stand out against
+// the trees), 3 a white outline, 2 magenta, 1 cyan. Rows are padded out to the
+// widest, so a sprite can be written without counting dots.
+const padRows = rows => { const w = Math.max(...rows.map(r => r.length)); return rows.map(r => r.padEnd(w, '.')); };
+const ART = {
+  bear: {
+    walk1: ['.........3.3.', '.33333333000.', '3000000000203', '3000000000003', '3000000000333', '.3000000003..', '.30.30..30.3.', '.33.33..33.33'],
+    walk2: ['.........3.3.', '.33333333000.', '3000000000203', '3000000000003', '3000000000333', '.3000000003..', '..30.30.30.3.', '..33.33.33.33'],
+    climb1: ['.3.....3.', '.3333333.', '300000003', '330000033', '300000003', '300000003', '.3000003.', '.3000003.', '330000033', '3.3...3.3', '33.....33'],
+    climb2: ['.3.....3.', '.3333333.', '330000033', '300000003', '300000003', '300000003', '.3000003.', '.3000003.', '330000033', '33.....33', '3.3...3.3']
+  },
+  wolverine: {                         // low and broad, with the pale stripe down its side
+    walk1: ['..3333333.3.', '.31111111300', '300000000020', '300000000033', '.300000003', '.33.3..3.33'],
+    walk2: ['..3333333.3.', '.31111111300', '300000000020', '300000000033', '.300000003', '..33.33.33']
+  },
+  wolf: {                              // grey (cyan), long-legged, tail out behind
+    walk1: ['..........3.3', '.........3113', '3..33333331121', '.33111111111113', '..31111111133', '..3111111113', '..3.3....3.3', '..3.3....3.3'],
+    walk2: ['..........3.3', '.........3113', '3..33333331121', '.33111111111113', '..31111111133', '..3111111113', '...3.3..3.3', '..3...3.3...3'],
+    attack: ['..........3.3', '3........3113', '.33333333311121', '..311111111113', '..3111111113', '.3..........3', '3............3']
+  },
+  snake: {                             // diamondback: white and magenta, rattle at the tail
+    walk1: ['..3...3.33', '.2.2.2.332', '3...3.....'],
+    walk2: ['.3...3..33', '2.2.2.2.32', '...3...3..'],
+    attack: ['.......33', '.......3.2', '......3', '.2.2.23', '3.3.3']
+  },
+  marmot: {                            // a fat little rodent, foaming at the mouth
+    walk1: ['..33333', '.3000023', '30000003', '30000033', '.33..33'],
+    walk2: ['..33333', '.3000023', '30000003', '30000033', '..33.33']
+  },
+  moose: {                             // hump, drooping snout, long legs; the antlers are drawn as fire
+    walk1: ['.....333', '.3333000333', '3000000000033', '30000000000003', '300000000000233', '300000000003003', '.3000000003..33', '.3.3....3.3', '.3.3....3.3', '.3.3....3.3', '33.33..33.33'],
+    walk2: ['.....333', '.3333000333', '3000000000033', '30000000000003', '300000000000233', '300000000003003', '.3000000003..33', '..3.3..3.3', '..3.3..3.3', '.3..3.3...3', '33..33...33']
+  },
+  lion: {                              // tawny (magenta), long tail
+    walk1: ['...........33', '3.........3223', '.3333333333203', '..322222222223', '..32222222223', '..3.3.....3.3', '..3.3.....3.3'],
+    walk2: ['...........33', '3.........3223', '.3333333333203', '..322222222223', '..32222222223', '...3.3...3.3', '..3...3.3...3'],
+    attack: ['3', '.3.........33', '..333333333223', '..322222222203', '.3222222222223', '3............3']
+  },
+  sasquatch: {                         // huge, upright, shaggy; glowing eyes when its mind is at work
+    walk1: ['...333', '..30003', '..32123', '..31113', '.3300033', '300000003', '300000003', '3.30003.3', '3.30003.3', '3.30003.3', '33.000.33', '..30003', '..30003', '..30.03', '..30.03', '..30.03', '..30.03', '.330.033', '.33...33'],
+    walk2: ['...333', '..30003', '..32123', '..31113', '.3300033', '300000003', '300000003', '3.30003.3', '3.30003.3', '3.30003.3', '33.000.33', '..30003', '..30003', '..30.03', '..30.03', '..30.03', '.30..03', '330..033', '33....33'],
+    attack: ['3..333..3', '3.30003.3', '3.32123.3', '.331113', '..30003', '..30003', '..30003', '..30003', '..30003', '..30003', '...000', '..30003', '..30003', '..30.03', '..30.03', '..30.03', '..30.03', '.330.033', '.33...33']
+  },
+  eagle: {
+    up:   ['3.......3', '.3.....3.', '..33333..', '...323...', '....3....'],
+    down: ['.........', '..33333..', '.3.323.3.', '3...3...3', '.........']
+  }
 };
-const EAGLE = {
-  up:   ['3.......3', '.3.....3.', '..33333..', '...323...', '....3....'],
-  down: ['.........', '..33333..', '.3.323.3.', '3...3...3', '.........']
-};
+for (const kind in ART) for (const k in ART[kind]) ART[kind][k] = padRows(ART[kind][k]);
 function sprite(rows, cx, top, turns, flip, recolor) {
   // turns: quarter rotations about the middle of the sprite
   const h = rows.length, w = rows[0].length, my = (h - 1) / 2, mx = (w - 1) / 2;
@@ -418,6 +469,42 @@ const speaker = {
     this.play(notes, 2);
   },
   screech() { this.play([[2800, 0.03], [2500, 0.03], [2200, 0.04], [1800, 0.05]], 1); },
+  growl() {
+    const notes = [];
+    for (let i = 0; i < 14; i++) notes.push([110 + Math.random() * 90, 0.01], [0, 0.004]);
+    this.play(notes, 1);
+  },
+  howl() {
+    const notes = [];
+    for (let i = 0; i < 40; i++) notes.push([420 + 260 * Math.sin(Math.PI * i / 40) + (i % 2) * 12, 0.012]);
+    this.play(notes, 1);
+  },
+  rattle() {
+    const notes = [];
+    for (let i = 0; i < 24; i++) notes.push([i % 2 ? 0 : 3000 + Math.random() * 1500, 0.008]);
+    this.play(notes, 1);
+  },
+  hiss() {
+    const notes = [];
+    for (let i = 0; i < 20; i++) notes.push([4000 + Math.random() * 3000, 0.008]);
+    this.play(notes, 2);
+  },
+  squeak() { this.play([[2600, 0.02], [3200, 0.02], [0, 0.02], [2900, 0.02]], 1); },
+  bellow() {
+    const notes = [];
+    for (let i = 0; i < 30; i++) notes.push([90 - i + (i % 3) * 25, 0.014]);
+    this.play(notes, 2);
+  },
+  scream() {
+    const notes = [];
+    for (let i = 0; i < 26; i++) notes.push([1500 - i * 30 + Math.random() * 300, 0.01]);
+    this.play(notes, 1);
+  },
+  psychic() {
+    const notes = [];
+    for (let i = 0; i < 36; i++) notes.push([600 + 400 * Math.sin(i * 1.3) + i * 20, 0.01]);
+    this.play(notes, 2);
+  },
   whistle(freq) { this.play([[freq, 0.12]], 2); },  // refreshed every tick while falling
   sizzle() {
     const notes = [];
@@ -452,10 +539,10 @@ const speaker = {
 // ---------------------------------------------------------------- input
 // Keyboard and touch each keep their own "held" set; a press of either also
 // leaves a tap, so a press shorter than one tick still counts.
-const keyHeld = { left: false, right: false };
-const touchHeld = { left: false, right: false, jump: false, chute: false, knife: false };
-const tapped = { left: false, right: false, jump: false, chute: false, knife: false };
-const KEYS = { ArrowLeft: 'left', ArrowRight: 'right', Space: 'jump', Enter: 'jump', ArrowUp: 'jump',
+const keyHeld = { left: false, right: false, up: false, down: false };
+const touchHeld = { left: false, right: false, up: false, down: false, jump: false, chute: false, knife: false };
+const tapped = { left: false, right: false, up: false, down: false, jump: false, chute: false, knife: false };
+const KEYS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Space: 'jump', Enter: 'jump',
                KeyP: 'chute', KeyX: 'knife', KeyK: 'knife' };
 
 addEventListener('keydown', e => {
@@ -483,7 +570,7 @@ function readTouches(e) {
     fitScreen();
   }
   // Which button is under each finger now; sliding between arrows works.
-  const now = { left: false, right: false, jump: false, chute: false, knife: false };
+  const now = { left: false, right: false, up: false, down: false, jump: false, chute: false, knife: false };
   for (const t of e.touches) {
     const el = document.elementFromPoint(t.clientX, t.clientY);
     const btn = el && el.closest('[data-key]');
@@ -502,7 +589,7 @@ document.addEventListener('gesturestart', e => e.preventDefault());
 document.addEventListener('contextmenu', e => e.preventDefault());
 
 function letGo() {
-  keyHeld.left = keyHeld.right = false;
+  keyHeld.left = keyHeld.right = keyHeld.up = keyHeld.down = false;
   for (const k in touchHeld) touchHeld[k] = false;
   for (const b of buttons) b.classList.remove('on');
   speaker.silence();
@@ -511,28 +598,29 @@ addEventListener('blur', letGo);
 document.addEventListener('visibilitychange', () => { if (document.hidden) letGo(); });
 
 // ---------------------------------------------------------------- game
-let player, bits, fireballs, clock, lit, igniteOrder, cleared, banner, towerFires, truck, animals, spawned;
+let player, bits, fireballs, clock, lit, igniteOrder, cleared, banner, towerFires, truck, animals, spawned, rings;
 let level = 1, falls = 0, started = false;
 const stains = new Map();              // "x,y" -> colour; stays between lives
-const levelScale = () => Math.pow(LEVEL_STEP, level - 1);
-const speedScale = () => Math.pow(SPEED_STEP, level - 1);
+const levelScale = () => Math.pow(LEVEL_STEP, Math.min(level, MAX_FIREBALL_LEVEL) - 1);
 const truckDue = () => (TRUCK_SECONDS + TRUCK_DELAY_PER_LEVEL * (level - 1)) * TICKS_PER_SEC;
 const ALIVE = ['roof', 'ground', 'falling', 'chute', 'ladder'];
 
 function respawn() {
   player = { state: 'roof', x: TOWER_X, y: ROOF_Y, vx: 0, vy: 0, kx: 0, air: false, jumps: 0, heel: 0,
              blaze: 0, invulnerable: 0, burns: 0, hasChute: false, chuteArmed: false, exploded: false,
-             facing: 1, walking: false, age: 0, ladderT: 0, slash: 0, slashCooldown: 0, slashHit: [] };
+             facing: 1, walking: false, age: 0, ladderT: 0, slash: 0, slashCooldown: 0, slashHit: [],
+             stab: 'side', duck: false, lift: 0, liftDir: 0 };
   bits = [];
   fireballs = [];
   towerFires = [];
   truck = null;
   animals = [];
-  spawned = {};
+  spawned = 0;
+  rings = [];
   clock = 0;
   lit = 0;
   cleared = 0;
-  const intro = { 2: 'LEVEL 2 - A BEAR IS COMING', 3: 'LEVEL 3 - WATCH THE SKIES' }[level] || 'LEVEL ' + level;
+  const intro = LEVEL_INTROS[level] ? 'LEVEL ' + level + ' - ' + LEVEL_INTROS[level] : 'LEVEL ' + level;
   banner = level > 1 ? { text: intro, c: WHITE, ticks: 55 } : null;
   for (const t of trees) t.litAt = null;
   // The fire starts at the far edges and closes in on the tower, roughly.
@@ -592,6 +680,8 @@ function explode() {
 }
 
 function startFalling(vx) {
+  player.duck = false;
+  player.lift = 0;
   player.state = 'falling';
   player.age = 0;
   player.air = true;
@@ -660,8 +750,7 @@ function launchFireball() {
   const ty = (aimed && player.state !== 'roof' ? player.y : ROOF_Y) - 2 - Math.random() * 10;
   // A lob: up to a peak well above the target, then down onto it steeply, so it
   // lands on the roof rather than flying flat into the side of the tower.
-  // Later levels fly the same arcs a little faster (gravity grows with speed squared).
-  const v = speedScale(), g = FIREBALL_GRAVITY * v * v;
+  const g = FIREBALL_GRAVITY;
   const peak = Math.max(3, ty - 18 - Math.random() * 20);
   const up = Math.sqrt(2 * (y0 - peak) / g), down = Math.sqrt(2 * (ty - peak) / g);
   fireballs.push({ x: x0, y: y0, g, r: FIREBALL_RADIUS * s, vx: (tx - x0) / (up + down),
@@ -671,7 +760,7 @@ function launchFireball() {
 
 function playerBox() {
   const p = player;
-  return { x0: p.x - 3, x1: p.x + 3, y0: p.y - 12, y1: p.y };
+  return { x0: p.x - 3, x1: p.x + 3, y0: p.y - (p.duck ? 7 : 12), y1: p.y };
 }
 function chuteBox() {                  // canopy, roughly, for fireball hits
   return { x0: player.x - 9, x1: player.x + 9, y0: player.y - 24, y1: player.y - 16 };
@@ -713,6 +802,43 @@ function struck(dir, power) {
 }
 
 // ---------------------------------------------------------------- animals
+// Every climber shares one routine: walk in to a tower leg (chasing the ranger
+// instead if they're on the ground), climb the leg and the cabin wall, then go
+// for the ranger on the roof. What differs is speed, toughness and the attack.
+//   swipe:  claws or teeth at close range       bite:   a low strike; jump it
+//   lunge:  a leap from a distance; duck it      charge: a run across the roof; jump it
+const SPECIES = {
+  bear:      { name: 'THE BEAR', hearts: 10, walk: 0.9, climb: 0.6, roof: 0.6, attack: 'swipe', reach: 10, windup: 6, cool: 28, power: 6, sound: 'roar', color: MAGENTA },
+  wolverine: { name: 'THE WOLVERINE', hearts: 5, walk: 1.4, climb: 1.1, roof: 1.1, attack: 'swipe', reach: 8, windup: 3, cool: 9, power: 3, stun: 0.4, sound: 'growl', color: CYAN },
+  wolf:      { name: 'A WOLF', hearts: 4, walk: 1.7, climb: 0.8, roof: 0.9, attack: 'lunge', keep: 22, windup: 7, cool: 30, power: 5, leap: 2.7, sound: 'howl', color: CYAN },
+  snake:     { name: 'A RATTLER', hearts: 1, walk: 0.7, climb: 0.55, roof: 0.6, attack: 'bite', reach: 11, windup: 9, cool: 22, sound: 'rattle', color: WHITE },
+  marmot:    { name: 'THE MARMOT', hearts: 3, walk: 1.5, climb: 1.2, roof: 1.3, attack: 'swipe', reach: 7, windup: 2, cool: 7, power: 2.5, hops: true, sound: 'squeak', color: WHITE },
+  moose:     { name: 'THE MOOSE', hearts: 12, walk: 0.7, climb: 0.35, roof: 0.5, attack: 'charge', windup: 12, cool: 40, power: 5, knock: 0.4, fireproof: true, sound: 'bellow', color: MAGENTA },
+  lion:      { name: 'THE MOUNTAIN LION', hearts: 7, walk: 1.5, climb: 1.0, roof: 0.8, attack: 'lunge', keep: 28, windup: 10, cool: 26, power: 6, leap: 2.7, sound: 'scream', color: MAGENTA },
+  sasquatch: { name: 'SASQUATCH', hearts: 20, walk: 0.7, climb: 0.4, roof: 0.5, attack: 'swipe', reach: 11, windup: 8, cool: 30, power: 7, knock: 0.4, psychic: true, upright: true, sound: 'roar', color: WHITE },
+  eagle:     { name: 'THE EAGLE', hearts: EAGLE_HEARTS, color: WHITE }
+};
+// Who comes on each level, and how many seconds in.
+const ROSTER = {
+  2: [['bear', 3]],
+  3: [['bear', 3], ['eagle', 6]],
+  4: [['wolverine', 3], ['bear', 16]],
+  5: [['wolf', 3], ['wolf', 7], ['eagle', 14]],
+  6: [['snake', 3], ['snake', 6], ['snake', 9], ['snake', 13], ['wolverine', 20]],
+  7: [['marmot', 3], ['marmot', 7], ['eagle', 14]],
+  8: [['moose', 3], ['snake', 14], ['snake', 18]],
+  9: [['lion', 3], ['eagle', 12]],
+  10: [['sasquatch', 3], ['eagle', 18]]
+};
+const LEVEL_INTROS = { 2: 'A BEAR IS COMING', 3: 'WATCH THE SKIES', 4: 'WOLVERINE!', 5: 'WOLVES!',
+  6: 'RATTLESNAKES!', 7: 'RABID MARMOTS!', 8: 'THE MOOSE IS ON FIRE', 9: 'MOUNTAIN LION', 10: 'SASQUATCH!' };
+function roster() {
+  if (ROSTER[level]) return ROSTER[level];
+  const pool = ['bear', 'wolverine', 'wolf', 'snake', 'marmot', 'moose', 'lion', 'eagle'];
+  const pick = n => pool[(level * 7 + n * 3) % pool.length];
+  return [['sasquatch', 3], [pick(1), 10], [pick(2), 20]];
+}
+
 function bearPath(side) {              // up a tower leg, onto the deck, up the cabin wall, over the roof edge
   return [
     { x: TOWER_X + side * 21, y: GROUND_Y },
@@ -730,28 +856,54 @@ function alongPath(path, d) {
   }
   return { ...path[path.length - 1], done: true };
 }
-function spawnBear() {
-  animals.push({ kind: 'bear', state: 'enter', x: W + 14, y: groundAt(W - 1), vx: 0, vy: 0, kx: 0,
-                 hearts: BEAR_HEARTS, max: BEAR_HEARTS, stun: 0, blaze: 0, invulnerable: 0,
-                 facing: -1, side: 1, d: 0, cool: 0, windup: 0, swipe: 0, t: 0 });
+function spawnAnimal(kind) {
+  const S = SPECIES[kind];
+  const base = { kind, hearts: S.hearts, max: S.hearts, stun: 0, blaze: 0, invulnerable: 0, t: 0,
+                 vx: 0, vy: 0, kx: 0, cool: 0, windup: 0, swipe: 0, psy: 90 };
+  if (kind === 'eagle') {
+    animals.push({ ...base, state: 'patrol', x: -10, y: 16, vx: 1.2, baseY: 16, facing: 1, cool: 60 });
+    return;
+  }
+  // From whichever side has fewer animals on it already.
+  const right = animals.filter(a => a.side > 0).length <= animals.filter(a => a.side < 0).length;
+  const side = right ? 1 : -1, x = right ? W + 14 : -14;
+  animals.push({ ...base, state: 'enter', x, y: groundAt(x), facing: -side, side, d: 0 });
+  speaker[S.sound]();
 }
-function spawnEagle() {
-  animals.push({ kind: 'eagle', state: 'patrol', x: -10, y: 16, vx: 1.2, vy: 0, baseY: 16,
-                 hearts: EAGLE_HEARTS, max: EAGLE_HEARTS, stun: 0, blaze: 0, invulnerable: 0,
-                 facing: 1, cool: 60, t: 0 });
+
+// The sprite an animal is drawn with, and so the box it is hit in.
+function animalLook(a) {
+  const art = ART[a.kind];
+  if (a.kind === 'eagle') return { rows: a.state === 'dive' || a.t & 4 ? art.up : art.down, turns: 0 };
+  const busy = a.windup > 0 || a.state === 'leap' || a.state === 'charge';
+  if (a.state === 'climb') {
+    if (art.climb1) return { rows: a.t & 8 ? art.climb1 : art.climb2, turns: 0 };
+    return { rows: a.t & 4 ? art.walk1 : art.walk2, turns: SPECIES[a.kind].upright ? 0 : 3 };
+  }
+  if (busy && art.attack) return { rows: art.attack, turns: 0 };
+  const moving = a.state === 'enter' || a.state === 'fall' || a.moving;
+  return { rows: moving && a.t & 4 ? art.walk2 : art.walk1, turns: 0 };
 }
 function animalBox(a) {
   if (a.kind === 'eagle') return { x0: a.x - 4, x1: a.x + 4, y0: a.y - 2, y1: a.y + 2 };
-  if (a.state === 'climb') return { x0: a.x - 4, x1: a.x + 4, y0: a.y - 11, y1: a.y };
-  return { x0: a.x - 6, x1: a.x + 6, y0: a.y - 8, y1: a.y };
+  const { rows, turns } = animalLook(a);
+  let w = rows[0].length, h = rows.length;
+  if (turns % 2) [w, h] = [h, w];
+  return { x0: a.x - w / 2, x1: a.x + w / 2, y0: a.y - h, y1: a.y };
+}
+// The moose's burning antlers: touching them is touching fire.
+function antlerBox(a) {
+  const hx = a.x + a.facing * 5;
+  return { x0: hx - 4, x1: hx + 4, y0: a.y - 17, y1: a.y - 10 };
 }
 
 // Knife or fire: a heart gone and a shove. Fire also sets the animal ablaze, as it does the ranger.
 function hurtAnimal(a, dir, byFire) {
-  if (a.dead || a.invulnerable > 0) return false;
+  const S = SPECIES[a.kind];
+  if (a.dead || a.invulnerable > 0 || (byFire && S.fireproof)) return false;
   a.hearts--;
   a.invulnerable = byFire ? 30 : 8;
-  a.stun = byFire ? 16 : 8;
+  a.stun = Math.round((byFire ? 16 : 8) * (S.stun ?? 1));
   if (byFire) { a.blaze = 16; speaker.sizzle(); } else speaker.thud();
   sparks(a.x, a.y - 4, byFire ? 14 : 6, 2, 5);
   if (a.hearts <= 0) {
@@ -762,10 +914,11 @@ function hurtAnimal(a, dir, byFire) {
       bits.push({ x: a.x, y: a.y - 4, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v - 2,
                   c: i % 3 ? flicker() : WHITE, size: i % 6 ? 1 : 2, life: 6 + Math.floor(Math.random() * 12) });
     }
-    banner = { text: a.kind === 'bear' ? 'THE BEAR IS DOWN!' : 'THE EAGLE IS DOWN!', c: CYAN, ticks: 40 };
+    banner = { text: S.name + ' IS DOWN!', c: CYAN, ticks: 40 };
     return true;
   }
   a.windup = 0;
+  const knock = S.knock ?? 1;
   if (a.kind === 'eagle') {
     a.vx = dir * 3;
     a.vy = -2;
@@ -774,47 +927,116 @@ function hurtAnimal(a, dir, byFire) {
     a.state = 'fall';
     a.vx = dir * 1.5;
     a.vy = -1.5;
+  } else if (a.state === 'leap') {
+    a.vx = dir * 1.5;
   } else {
-    a.kx = dir * 3;
+    if (a.state === 'charge') { a.state = a.from; a.cool = S.cool; }
+    if (!(byFire && a.state === 'enter')) a.kx = dir * 3 * knock;   // fearless: fire doesn't turn them back
   }
   return true;
 }
 
-function updateBear(a) {
+// The sasquatch's telekinesis: rings that lift the ranger and float them away, unless they duck and brace.
+function psychicRing(a) {
+  rings.push({ x: a.x, y: a.y - 18, r: 2, dir: 0, hitPlayer: false, hitBalls: new Set() });
+  speaker.psychic();
+}
+function lift(dir) {
   const p = player;
-  const playerOnRoof = p.state === 'roof', playerOnGround = p.state === 'ground';
+  if (!ALIVE.includes(p.state) || p.invulnerable > 0) return;
+  if (p.duck) {                         // braced
+    sparks(p.x, p.y - 3, 8, 1.5, 4);
+    return;
+  }
+  if (p.state === 'roof' || p.state === 'ground') {
+    p.air = true;
+    p.lift = LIFT_TICKS;
+    p.liftDir = dir;
+    p.jumps = 2;
+  } else if (p.state === 'ladder') {
+    startFalling(dir * 1.5);
+  } else {
+    p.vx += dir * 2;
+  }
+}
+function updateRings() {
+  const p = player;
+  for (const g of rings) {
+    g.r += 2.5;
+    const d = Math.hypot(p.x - g.x, p.y - 6 - g.y);
+    if (!g.hitPlayer && g.r >= d) {
+      g.hitPlayer = true;
+      lift(Math.sign(p.x - g.x) || 1);
+    }
+    for (const fb of fireballs) {         // it takes hold of fireballs too, and throws them at the ranger
+      if (fb.psy || g.r < Math.hypot(fb.x - g.x, fb.y - g.y)) continue;
+      const dx = p.x - fb.x, dy = p.y - 6 - fb.y, len = Math.hypot(dx, dy) || 1;
+      fb.psy = true;
+      fb.g = 0;
+      fb.vx = dx / len * 1.8;
+      fb.vy = dy / len * 1.8;
+    }
+  }
+  rings = rings.filter(g => g.r < 230);
+}
+
+// Start a leap from the floor the animal is on: a lunge, a pounce or a hop.
+function leap(a, vx, vy) {
+  a.from = a.state;
+  a.state = 'leap';
+  a.vx = vx;
+  a.vy = vy;
+  a.landed = false;
+  a.struckThisLeap = false;
+}
+
+function updateBeast(a) {
+  const S = SPECIES[a.kind], p = player;
+  const onRoof = p.state === 'roof', onGround = p.state === 'ground';
+  const sameFloor = (a.state === 'roof' && onRoof) || (a.state === 'enter' && onGround);
+  const dx = p.x - a.x, dist = Math.abs(dx), toward = Math.sign(dx) || a.facing;
+  const free = a.stun <= 0 && a.windup <= 0;
+  a.moving = false;
+  const step = (dir, speed) => { a.facing = dir; a.x += dir * speed; a.moving = true; };
+  const keep = S.keep ?? Math.max(4, S.reach - 3);
+
   if (a.state === 'enter') {
-    // Fearless: straight through burning trees to a tower leg (or at the ranger, if they're down here).
-    const chasing = playerOnGround;
-    const target = chasing ? p.x : TOWER_X + a.side * 21;
-    if (a.stun <= 0 && Math.abs(target - a.x) > (chasing ? 8 : 0.5)) {
-      a.facing = Math.sign(target - a.x);
-      a.x += a.facing * Math.min(BEAR_WALK, Math.abs(target - a.x));
+    // Fearless: straight through burning trees to a tower leg, or after the ranger if they're down here.
+    if (onGround) {
+      if (free && dist > keep) step(toward, Math.min(S.walk, dist - keep));
+      else if (free) a.facing = toward;
+    } else {
+      const target = TOWER_X + a.side * 21;
+      if (free && Math.abs(target - a.x) > 0.5) step(Math.sign(target - a.x), Math.min(S.walk, Math.abs(target - a.x)));
+      if (free && Math.abs(a.x - target) <= 0.5) {
+        a.state = 'climb';
+        a.d = 0;
+        a.path = bearPath(a.side);
+      }
     }
     a.x += a.kx;
     a.y = groundAt(a.x);
-    if (!chasing && a.stun <= 0 && Math.abs(a.x - target) <= 0.5) {
-      a.state = 'climb';
-      a.d = 0;
-      a.path = bearPath(a.side);
-    }
   } else if (a.state === 'climb') {
-    if (a.stun <= 0) a.d += BEAR_CLIMB;
+    if (a.stun <= 0) a.d += S.climb;
     const at = alongPath(a.path, a.d);
     a.x = at.x;
     a.y = at.y;
     if (at.done) {
       a.state = 'roof';
       a.y = ROOF_Y;
-      speaker.roar();
+      a.cool = 10;
+      speaker[S.sound]();
     }
   } else if (a.state === 'roof') {
-    if (a.stun <= 0 && a.windup <= 0 && playerOnRoof && Math.abs(p.x - a.x) > 8) {
-      a.facing = Math.sign(p.x - a.x);
-      a.x += a.facing * BEAR_ROOF_SPEED;
+    if (onGround) {                      // the ranger got away down there: jump down after them
+      if (free) step(Math.sign(a.x - TOWER_X) || 1, S.roof);
+    } else if (free && onRoof) {
+      if (dist > keep + 2) step(toward, S.roof);
+      else if (dist < keep - 6 && Math.abs(a.x - toward * S.roof - TOWER_X) < ROOF_HALF - 3) { a.x -= toward * S.roof; a.facing = toward; a.moving = true; }
+      else a.facing = toward;
     }
     a.x += a.kx;
-    if (Math.abs(a.x - TOWER_X) > ROOF_HALF + 1) {   // shoved off the edge
+    if (Math.abs(a.x - TOWER_X) > ROOF_HALF + 1) {   // shoved (or stepped) off the edge
       a.state = 'fall';
       a.vx = Math.sign(a.x - TOWER_X);
       a.vy = 0;
@@ -830,26 +1052,112 @@ function updateBear(a) {
       a.stun = 14;
       speaker.thud();
     }
+  } else if (a.state === 'leap') {
+    a.vy += LEAP_GRAVITY;
+    a.x += a.vx;
+    a.y += a.vy;
+    if (!a.struckThisLeap && S.power && ALIVE.includes(p.state) && overlaps(animalBox(a), playerBox())) {
+      a.struckThisLeap = true;
+      struck(Math.sign(a.vx) || 1, S.power);
+      a.vx *= 0.2;                        // it lands where the ranger was
+    }
+    const floor = a.from === 'roof' ? ROOF_Y : groundAt(a.x);
+    if (a.vy > 0 && a.y >= floor) {
+      if (a.from === 'roof' && Math.abs(a.x - TOWER_X) > ROOF_HALF + 1) {
+        a.state = 'fall';                 // overshot the roof
+      } else {
+        a.y = floor;
+        a.state = a.from;
+        a.cool = S.cool;
+        a.vx = 0;
+      }
+    }
+  } else if (a.state === 'charge') {
+    a.x += a.facing * 2.4;
+    a.moving = true;
+    if (a.t % 3 === 0) speaker.engine();
+    if (!a.struckThisLeap && ALIVE.includes(p.state) && overlaps(animalBox(a), playerBox())) {
+      a.struckThisLeap = true;
+      struck(a.facing, S.power);
+    }
+    const stop = a.from === 'roof' ? Math.abs(a.x - TOWER_X) >= ROOF_HALF - 7 : (a.x < 8 || a.x > W - 8 || Math.abs(a.x - a.chargeFrom) > 80);
+    if (a.from !== 'roof') a.y = groundAt(a.x);
+    if (stop) {
+      a.state = a.from;
+      a.cool = S.cool;
+    }
   }
   a.kx = Math.abs(a.kx) < 0.05 ? 0 : a.kx * 0.8;
 
-  // The swipe: a roar and a raised paw, then claws.
-  const inReach = (d) => Math.abs(p.x - a.x) <= d && Math.abs(p.y - a.y) <= 14 &&
-    ((a.state === 'roof' && playerOnRoof) || (a.state === 'enter' && playerOnGround));
+  // Rabid marmots won't keep still: they hop about between bites.
+  if (S.hops && (a.state === 'roof' || a.state === 'enter') && free && Math.random() < 0.05) {
+    let dir = Math.random() < 0.6 ? toward : -toward;
+    if (a.state === 'roof' && Math.abs(a.x + dir * 12 - TOWER_X) > ROOF_HALF - 2) dir = Math.sign(TOWER_X - a.x) || 1;
+    leap(a, dir * 1.1, -2.2);
+    if (Math.random() < 0.3) speaker.squeak();
+  }
+
+  // The sasquatch's mind blast, from wherever it is.
+  if (S.psychic && a.state !== 'fall' && ALIVE.includes(p.state) && a.stun <= 0 && --a.psy <= 0) {
+    a.psy = 80 + Math.floor(Math.random() * 40);
+    a.glow = 10;
+    psychicRing(a);
+  }
+  if (a.glow > 0) a.glow--;
+
+  // The attack: a wind-up you can see and hear coming, then the blow.
   if (a.swipe > 0) a.swipe--;
   if (a.windup > 0) {
-    if (--a.windup === 0) {
-      a.swipe = 5;
-      a.cool = 28;
-      if (inReach(13)) struck(Math.sign(p.x - a.x) || a.facing, BEAR_SWIPE);
-    }
+    if (--a.windup === 0) release(a, S);
   } else if (a.cool > 0) {
     a.cool--;
-  } else if (a.stun <= 0 && inReach(10)) {
-    a.facing = Math.sign(p.x - a.x) || a.facing;
-    a.windup = 6;
-    speaker.roar();
+  } else if (a.stun <= 0 && sameFloor && ALIVE.includes(p.state)) {
+    let go = false;
+    if (S.attack === 'swipe' || S.attack === 'bite') go = dist <= S.reach && Math.abs(p.y - a.y) <= 14;
+    else if (S.attack === 'lunge') go = dist >= keep - 8 && dist <= keep + 10 && Math.abs(p.y - a.y) <= 4;
+    else if (S.attack === 'charge') go = dist <= 70 && Math.abs(p.y - a.y) <= 4;
+    if (go) {
+      a.facing = toward;
+      a.windup = S.windup;
+      speaker[S.sound]();
+    }
   }
+}
+
+function release(a, S) {
+  const p = player, dx = p.x - a.x, dir = Math.sign(dx) || a.facing;
+  const near = d => Math.abs(dx) <= d && Math.abs(p.y - a.y) <= 14 && ALIVE.includes(p.state);
+  if (S.attack === 'swipe') {
+    a.swipe = 5;
+    a.cool = S.cool;
+    if (near(S.reach + 3)) struck(dir, S.power);
+  } else if (S.attack === 'bite') {        // low and fast: only a ranger in the air is safe
+    a.swipe = 5;
+    a.cool = S.cool;
+    if (near(S.reach + 2) && !p.air) bitten(dir);
+  } else if (S.attack === 'lunge') {       // aimed to land past the ranger, so a duck lets it sail over
+    const T = 2 * S.leap / LEAP_GRAVITY;
+    leap(a, dir * (Math.abs(dx) + 24) / T, -S.leap);
+  } else if (S.attack === 'charge') {
+    a.from = a.state;
+    a.chargeFrom = a.x;
+    a.state = 'charge';
+    a.struckThisLeap = false;
+    a.facing = dir;
+  }
+}
+
+// A rattlesnake bite: no shove, but it costs a heart, like a blaze does.
+function bitten(dir) {
+  const p = player;
+  if (p.invulnerable > 0) return;
+  p.burns++;
+  speaker.hiss();
+  sparks(p.x, p.y - 2, 10, 1.2, 5);
+  if (p.burns >= MAX_BURNS) return explode();
+  p.invulnerable = INVULNERABLE_TICKS;
+  p.kx = dir * 1.2;
+  banner = { text: 'SNAKEBITE!', c: MAGENTA, ticks: 25 };
 }
 
 function updateEagle(a) {
@@ -896,22 +1204,32 @@ function updateEagle(a) {
 function updateAnimals() {
   for (const a of animals) {
     if (a.dead) continue;
+    const S = SPECIES[a.kind];
     a.t++;
     if (a.stun > 0) a.stun--;
     if (a.blaze > 0) { a.blaze--; if (a.t % 2) sparks(a.x, a.y - 8, 1, 1, 4); }
     if (a.invulnerable > 0) a.invulnerable--;
-    if (a.kind === 'bear') updateBear(a); else updateEagle(a);
+    if (a.kind === 'eagle') updateEagle(a); else updateBeast(a);
     if (a.dead) continue;
-    // Fire works on animals the same way it works on the ranger.
     const box = animalBox(a);
+    if (a.kind === 'moose') {
+      // Flaming antlers: they burn the ranger, and now and then set the roof alight.
+      if (ALIVE.includes(player.state) && player.invulnerable <= 0 && a.state !== 'climb' && overlaps(antlerBox(a), playerBox())) {
+        hit(a.facing);
+      }
+      if (a.state === 'roof' && a.t % 140 === 0) addTowerFire(a.x + a.facing * 5, ROOF_Y - 1, true);
+      if (a.t % 3 === 0) sparks(a.x + a.facing * 5, a.y - 16, 1, 0.8, 4);
+    }
+    if (S.fireproof) continue;
+    // Fire works on animals the same way it works on the ranger.
     for (const f of towerFires) {
       const { w, h } = fireSize(f);
       if (overlaps(box, { x0: f.x - w, x1: f.x + w, y0: f.y - h, y1: f.y })) { hurtAnimal(a, Math.sign(a.x - f.x) || 1, true); break; }
     }
-    if (a.kind === 'bear' && a.state === 'enter') {
-      for (const t of trees) {
+    if (a.state === 'enter') {
+      for (const t of trees) {                       // low animals slip under the burning branches
         const half = t.h * 0.22;
-        if (treeBurning(t) && overlaps(box, { x0: t.x - half, x1: t.x + half, y0: t.base - t.h, y1: t.base })) {
+        if (treeBurning(t) && overlaps(box, { x0: t.x - half, x1: t.x + half, y0: t.base - t.h, y1: t.base - 6 })) {
           hurtAnimal(a, Math.sign(a.x - t.x) || 1, true);
           break;
         }
@@ -921,31 +1239,56 @@ function updateAnimals() {
   animals = animals.filter(a => !a.dead);
 }
 
-// The hunting knife: a quick slash in front of the ranger, one heart per animal per slash.
-function updateKnife() {
+// ---------------------------------------------------------------- the knife
+// Standing: a level slash in front. Ducking: the same, low, for snakes and marmots.
+// In midair: down (or knife with down held) stabs under the boots and bounces off
+// whatever it hits; up stabs overhead.
+function knifeBox() {
+  const p = player, f = p.facing;
+  const ahead = (y0, y1) => ({ x0: f > 0 ? p.x + 1 : p.x - SLASH_REACH, x1: f > 0 ? p.x + SLASH_REACH : p.x - 1, y0, y1 });
+  if (p.stab === 'down') return { x0: p.x - 4, x1: p.x + 4, y0: p.y - 2, y1: p.y + 10 };
+  if (p.stab === 'up') return { x0: p.x - 4, x1: p.x + 4, y0: p.y - 25, y1: p.y - 11 };
+  if (p.stab === 'low') return ahead(p.y - 5, p.y);
+  return ahead(p.y - 11, p.y - 5);
+}
+function updateKnife(up, down) {
   const p = player;
   if (p.slashCooldown > 0) p.slashCooldown--;
-  if (tapped.knife && ALIVE.includes(p.state) && p.state !== 'falling' && p.blaze <= 0 && p.slashCooldown <= 0) {
-    p.slash = SLASH_TICKS;
+  const canAct = ALIVE.includes(p.state) && p.state !== 'falling' && p.state !== 'ladder' && p.blaze <= 0;
+  const airborne = p.air || p.state === 'chute';
+  let start = null;
+  if (canAct && airborne && tapped.down) start = 'down';
+  else if (canAct && airborne && tapped.up) start = 'up';
+  else if (canAct && tapped.knife && p.slashCooldown <= 0) start = airborne && down ? 'down' : airborne && up ? 'up' : p.duck ? 'low' : 'side';
+  if (start) {
+    p.stab = start;
+    p.slash = start === 'up' || start === 'down' ? STAB_TICKS : SLASH_TICKS;
     p.slashCooldown = SLASH_COOLDOWN;
     p.slashHit = [];
     speaker.swish();
   }
   if (p.slash <= 0) return;
+  if (p.stab === 'down' && down && airborne) p.slash = Math.max(p.slash, 2);   // hold down to keep the blade out
+  if ((p.stab === 'down' || p.stab === 'up') && !airborne) p.slash = 1;      // landed: put it away
   p.slash--;
-  const f = p.facing;
-  const box = { x0: f > 0 ? p.x + 1 : p.x - SLASH_REACH, x1: f > 0 ? p.x + SLASH_REACH : p.x - 1, y0: p.y - 14, y1: p.y };
+  const box = knifeBox();
   for (const a of animals) {
     if (a.dead || p.slashHit.includes(a) || !overlaps(box, animalBox(a))) continue;
     p.slashHit.push(a);
-    hurtAnimal(a, f, false);
+    hurtAnimal(a, p.stab === 'up' || p.stab === 'down' ? (Math.sign(a.x - p.x) || p.facing) : p.facing, false);
+    if (p.stab === 'down' && p.state !== 'chute') {     // pogo off it
+      p.vy = -POGO_SPEED;
+      p.jumps = 1;
+    }
   }
 }
 
 // Walking, jumping and double-jumping on a floor; says 'fell' if the floor ran out.
-function onFoot(move, floorY, overFloor) {
+function onFoot(move, floorY, overFloor, down) {
   const p = player;
   if (p.blaze > 0) move = 0;
+  p.duck = down && !p.air && p.blaze <= 0;
+  if (p.duck && move) { p.facing = move; move = 0; }    // ducked: turn, but don't walk
   p.walking = move !== 0 && !p.air;
   if (move) {
     p.facing = move;
@@ -971,7 +1314,14 @@ function onFoot(move, floorY, overFloor) {
   if (p.air && tapped.chute) p.chuteArmed = true;
   if (p.heel > 0) p.heel--;
   if (p.air) {
-    p.vy += GRAVITY;
+    if (p.lift > 0) {                   // held up and carried off by the sasquatch's mind
+      p.lift--;
+      p.vy = -0.6;
+      p.x += p.liftDir * LIFT_DRIFT;
+      if (p.age % 2) sparks(p.x, p.y - 6, 1, 1.5, 3);
+    } else {
+      p.vy += GRAVITY;
+    }
     p.y += p.vy;
     if (p.vy > 0 && p.y >= floorY(p.x)) {
       if (!overFloor(p.x)) return 'fell';
@@ -994,6 +1344,8 @@ function tick() {
   const right = keyHeld.right || touchHeld.right || tapped.right;
   const left = keyHeld.left || touchHeld.left || tapped.left;
   const move = (right ? 1 : 0) - (left ? 1 : 0);
+  const up = keyHeld.up || touchHeld.up || tapped.up;
+  const down = keyHeld.down || touchHeld.down || tapped.down;
   if (move || tapped.jump) started = true;
   if (banner && --banner.ticks <= 0) banner = null;
   if (p.blaze > 0) p.blaze--;
@@ -1006,7 +1358,7 @@ function tick() {
     const due = Math.min(trees.length, 1 + Math.floor(trees.length * BURN_PER_MIN * clock / TICKS_PER_MIN));
     while (lit < due) igniteOrder[lit++].litAt = clock;
     const share = lit / trees.length;
-    if (Math.random() < (0.025 + 0.05 * share) * levelScale()) launchFireball();
+    if (Math.random() < (0.025 + 0.05 * share) * FIREBALL_RATE * levelScale()) launchFireball();
   }
   for (const t of trees) {
     if (treeBurning(t) && Math.random() < 0.05) sparks(t.x + (Math.random() - 0.5) * 6, t.base - t.h * 0.8, 1, 0.8, 8);
@@ -1021,8 +1373,8 @@ function tick() {
 
   // The animals
   if (started && alive) {
-    if (level >= 2 && !spawned.bear && clock >= 3 * TICKS_PER_SEC) { spawned.bear = true; spawnBear(); }
-    if (level >= 3 && !spawned.eagle && clock >= 6 * TICKS_PER_SEC) { spawned.eagle = true; spawnEagle(); }
+    const due = roster();
+    while (spawned < due.length && clock >= due[spawned][1] * TICKS_PER_SEC) spawnAnimal(due[spawned++][0]);
   }
 
   // The rescue truck
@@ -1053,9 +1405,10 @@ function tick() {
 
   // The ranger
   if (p.state === 'roof') {
-    const result = onFoot(move, () => ROOF_Y, x => Math.abs(x - TOWER_X) <= ROOF_HALF + 2);
+    const result = onFoot(move, () => ROOF_Y, x => Math.abs(x - TOWER_X) <= ROOF_HALF + 2, down);
     if (truck && truck.ladder >= 1 && p.x <= LADDER_TOP.x + 1 && p.y >= ROOF_Y - 4) {
       p.state = 'ladder';                // grab the truck's ladder and slide down
+      p.duck = false;
       p.ladderT = 0;
       p.air = false;
       speaker.land();
@@ -1063,7 +1416,7 @@ function tick() {
       startFalling(Math.sign(p.x - TOWER_X) * Math.max(0.7, Math.abs(move)));
     }
   } else if (p.state === 'ground') {
-    onFoot(move, groundAt, () => true);
+    onFoot(move, groundAt, () => true, down);
     p.x = Math.max(3, Math.min(W - 4, p.x));
     if (truck && truck.state === 'parked' && !p.air && Math.abs(p.x - truck.x) < 16) escape();
   } else if (p.state === 'ladder') {
@@ -1118,8 +1471,9 @@ function tick() {
     respawn();
   }
 
-  updateKnife();
+  updateKnife(up, down);
   updateAnimals();
+  updateRings();
 
   // Fire touching the ranger: tower flames and burning trees.
   if (ALIVE.includes(player.state) && player.invulnerable <= 0) {
@@ -1176,7 +1530,7 @@ function tick() {
     const onRoof = dx <= ROOF_HALF && fb.y + r >= ROOF_Y && fb.y <= ROOF_Y + 3;
     const onCabin = dx <= 16 && fb.y > ROOF_Y + 3 && fb.y <= CABIN_BOTTOM;
     const onLegs = fb.y > CABIN_BOTTOM && fb.y < GROUND_Y && dx <= legSpread(fb.y) + 1;
-    const struckAnimal = !hitsPlayer && animals.find(a => !a.dead && a.invulnerable <= 0 && overlaps(ball, animalBox(a)));
+    const struckAnimal = !hitsPlayer && animals.find(a => !a.dead && a.invulnerable <= 0 && !SPECIES[a.kind].fireproof && overlaps(ball, animalBox(a)));
     if (hitsPlayer) {
       hit(Math.sign(fb.vx) || 1);
       fb.gone = true;
@@ -1280,45 +1634,86 @@ function drawTruck(tr) {
 }
 
 function drawKnife(p) {
-  // The blade sweeps from overhead down through the front, with a swoosh behind it.
-  const f = p.facing, k = 1 - p.slash / SLASH_TICKS, cx = p.x + f * 2, cy = p.y - 8;
-  const ang = -1.3 + k * 2.0;
-  for (let i = 0; i < 6; i++) {
-    const a = -1.3 + (k * 2.0) * i / 5;
-    plot(cx + f * Math.cos(a) * 11, cy + Math.sin(a) * 11, CYAN);
+  const f = p.facing, k = 1 - p.slash / (p.stab === 'up' || p.stab === 'down' ? STAB_TICKS : SLASH_TICKS);
+  if (p.stab === 'down') {                 // point down under the boots
+    line(p.x + 1, p.y - 3, p.x + 1, p.y + 7, WHITE);
+    plot(p.x + 1, p.y + 8, CYAN);
+    for (let j = 0; j < 3; j++) { plot(p.x - 2, p.y + 2 + j * 2, CYAN); plot(p.x + 4, p.y + 2 + j * 2, CYAN); }
+  } else if (p.stab === 'up') {            // point up over the hat
+    line(p.x + f, p.y - 13, p.x + f, p.y - 22, WHITE);
+    plot(p.x + f, p.y - 23, CYAN);
+    for (let j = 0; j < 3; j++) { plot(p.x + f - 3, p.y - 15 - j * 2, CYAN); plot(p.x + f + 3, p.y - 15 - j * 2, CYAN); }
+  } else {                                 // a level sweep out to the side, with a streak behind it
+    const y = p.stab === 'low' ? p.y - 3 : p.y - 8;
+    const tip = 5 + Math.round(10 * Math.min(1, k * 1.6));
+    line(p.x + f * (tip - 6), y, p.x + f * tip, y, WHITE);
+    for (let d = 3; d < tip - 6; d += 2) { plot(p.x + f * d, y - 1, CYAN); plot(p.x + f * (d + 1), y + 1, CYAN); }
   }
-  line(cx + f * Math.cos(ang) * 3, cy + Math.sin(ang) * 3, cx + f * Math.cos(ang) * 9, cy + Math.sin(ang) * 9, WHITE);
+}
+
+function drawRing(g) {
+  const n = Math.max(12, Math.round(g.r * 1.2));
+  for (let i = 0; i < n; i++) {
+    if (i % 4 === 3) continue;
+    const a = Math.PI * 2 * i / n;
+    plot(g.x + Math.cos(a) * g.r, g.y + Math.sin(a) * g.r, (i + Math.floor(g.r)) % 2 ? MAGENTA : CYAN);
+  }
 }
 
 function drawAnimal(a) {
-  let rows, top, flip = a.facing < 0;
-  if (a.kind === 'eagle') {
-    rows = a.state === 'dive' ? EAGLE.up : (a.t & 4 ? EAGLE.up : EAGLE.down);
-    top = a.y - 2;
-  } else if (a.state === 'climb') {
-    rows = a.t & 8 ? BEAR.climb1 : BEAR.climb2;
-    top = a.y - 11;
+  const S = SPECIES[a.kind];
+  const { rows, turns } = animalLook(a);
+  let flip = a.facing < 0, top;
+  if (turns % 2) {                         // climbing, head up: rotate about the middle, keep the feet at a.y
+    top = a.y - rows[0].length / 2 - (rows.length - 1) / 2;
     flip = false;
+  } else if (a.kind === 'eagle') {
+    top = a.y - 2;
   } else {
-    rows = a.state === 'enter' && a.t & 4 ? BEAR.walk2 : BEAR.walk1;
-    top = a.y - 8;
+    top = a.y - rows.length;
+    if (a.windup > 0 && a.kind === 'lion') top += 1;   // crouched to pounce
   }
   if (a.invulnerable > 0 && a.blaze <= 0 && a.t & 1) return;
   if (a.blaze > 0) {
-    sprite(rows, a.x, top, 0, flip, (i, j) => ((i + j + a.t) % 3 ? MAGENTA : WHITE));
+    sprite(rows, a.x, top, turns, flip, (i, j) => ((i + j + a.t) % 3 ? MAGENTA : WHITE));
     for (let k = 0; k < 6; k++) {
       const fx = a.x + Math.round(Math.random() * 10 - 5), len = 3 + Math.floor(Math.random() * 6);
       for (let j = 0; j < len; j++) plot(fx, top + 2 - j, j > len * 0.5 ? MAGENTA : WHITE);
     }
+  } else if (a.kind === 'sasquatch' && a.glow > 0) {
+    sprite(rows, a.x, top, turns, flip, (i, j) => (rows[j][i] === '2' ? WHITE : +rows[j][i]));
+    for (let k = 0; k < 8; k++) {
+      const ang = Math.random() * Math.PI * 2;
+      plot(a.x + Math.cos(ang) * 7, top + 2 + Math.sin(ang) * 5, k % 2 ? CYAN : MAGENTA);
+    }
   } else {
-    sprite(rows, a.x, top, 0, flip);
+    sprite(rows, a.x, top, turns, flip);
   }
-  if (a.kind === 'bear') {
-    const fx = a.x + a.facing * 7;
-    if (a.windup > 0) for (let i = 0; i < 3; i++) line(fx + a.facing * i, top - 4, fx + a.facing * i, top - 1, WHITE);   // raised claws
-    if (a.swipe > 0) for (let i = 0; i < 3; i++) line(fx + a.facing * (2 + i * 2), top - 2 + i, fx + a.facing * (5 + i * 2), top + 5 + i, WHITE);
+  const reach = a.facing;
+  if (a.kind === 'moose' && a.state !== 'climb') {   // the antlers, on fire
+    const hx = a.x + a.facing * 5;
+    for (const side of [-1, 1]) {
+      const bx = hx + side * 2;
+      line(hx, top + 1, bx + side * 2, top - 3, WHITE);
+      for (let k = 0; k < 3; k++) {
+        const fx = bx + side * k, len = 2 + Math.floor(Math.random() * (a.state === 'charge' || a.windup > 0 ? 7 : 4));
+        for (let j = 0; j < len; j++) plot(fx, top - 3 - j, j > len * 0.5 ? MAGENTA : WHITE);
+      }
+    }
   }
-  for (let i = 0; i < a.hearts; i++) rect(a.x - a.max + i * 2, top - 4, 1, 2, MAGENTA);   // hearts left
+  if (a.kind === 'marmot' && a.t & 2) plot(a.x + reach * 4, a.y - 2 + (a.t & 4 ? 1 : 0), WHITE);   // foam
+  if (a.kind === 'snake' && a.windup > 0) {          // the rattle going
+    const tx = a.x - reach * 5;
+    plot(tx, a.y - 1 - (a.t & 1), WHITE);
+    plot(tx - reach, a.y - 2 + (a.t & 1), CYAN);
+  }
+  if (S.attack === 'swipe' || S.attack === 'bite') {
+    const fx = a.x + a.facing * (rows[0].length / 2 + 1);
+    const tall = Math.min(3, rows.length - 2);
+    if (a.windup > 0 && S.attack === 'swipe') for (let i = 0; i < 3; i++) line(fx + a.facing * i, top - tall, fx + a.facing * i, top, WHITE);
+    if (a.swipe > 0) for (let i = 0; i < 3; i++) line(fx + a.facing * (1 + i * 2), top + i, fx + a.facing * (3 + i * 2), top + tall + 2 + i, WHITE);
+  }
+  if (a.max > 1) for (let i = 0; i < a.hearts; i++) rect(a.x - a.max + i * 2, top - (a.kind === 'moose' ? 11 : 4), 1, 2, MAGENTA);
 }
 
 function drawPlayer() {
@@ -1351,12 +1746,17 @@ function drawPlayer() {
   let pose = 'stand', turns = 0;
   if (p.state === 'roof' || p.state === 'ground') {
     const teeter = p.state === 'roof' && !p.air && Math.abs(p.x - TOWER_X) > ROOF_HALF - 4;
-    pose = p.slash > 0 ? 'slash'
+    pose = p.duck ? (p.slash > 0 && p.stab === 'low' ? 'duckSlash' : 'duck')
+      : p.slash > 0 ? (p.stab === 'up' ? 'stabUp' : p.stab === 'down' ? 'stabDown' : 'slash')
       : p.heel > 0 ? 'heel'
       : p.air ? 'jump'
       : p.walking ? (p.age & 2 ? 'walk' : 'stand')
       : teeter ? (p.age & 4 ? 'wave' : 'flail') : 'stand';
-    if (p.hasChute) rect(p.x - p.facing * 4 - (p.facing > 0 ? 1 : 0), top + 4, 2, 5, WHITE);  // the pack
+    if (p.hasChute && !p.duck) rect(p.x - p.facing * 4 - (p.facing > 0 ? 1 : 0), top + 4, 2, 5, WHITE);  // the pack
+    if (p.lift > 0) for (let k = 0; k < 6; k++) {      // held in the sasquatch's mind
+      const ang = Math.random() * Math.PI * 2;
+      plot(p.x + Math.cos(ang) * 6, p.y - 6 + Math.sin(ang) * 8, k % 2 ? CYAN : MAGENTA);
+    }
   } else if (p.state === 'falling') {
     const spin = Math.floor(p.age / 4) % 4;
     pose = p.age & 2 ? 'wave' : 'flail';
@@ -1376,7 +1776,8 @@ function drawPlayer() {
       for (let j = 0; j < len; j++) plot(fx, top + 2 - j + Math.random() * 6, j > len * 0.5 ? MAGENTA : WHITE);
     }
   } else {
-    sprite(SPRITES[pose], p.x, top, turns, flip);
+    const rows = SPRITES[pose];
+    sprite(rows, p.x, p.y - rows.length, turns, flip);
     if (pose === 'heel' && p.heel > 6) { plot(p.x - 2, p.y + 1, WHITE); plot(p.x + 2, p.y + 1, WHITE); plot(p.x, p.y + 2, WHITE); }
     if (p.slash > 0) drawKnife(p);
   }
@@ -1387,7 +1788,7 @@ function drawFireball(fb) {
   for (let dy = -n; dy <= n; dy++) for (let dx = -n; dx <= n; dx++) {
     const d = dx * dx + dy * dy;
     if (d <= r * r * 0.3) plot(x + dx, y + dy, WHITE);
-    else if (d <= r * r + 0.5) plot(x + dx, y + dy, MAGENTA);
+    else if (d <= r * r + 0.5) plot(x + dx, y + dy, fb.psy ? CYAN : MAGENTA);
     else if (d <= (r + 1.2) * (r + 1.2) && Math.random() < 0.35) plot(x + dx, y + dy, flicker());
   }
 }
@@ -1417,6 +1818,7 @@ function draw() {
   if (truck) drawTruck(truck);
   for (const a of animals) drawAnimal(a);
   drawPlayer();
+  for (const g of rings) drawRing(g);
   for (const fb of fireballs) drawFireball(fb);
   for (const b of bits) rect(b.x, b.y, b.size, b.size, b.c);
 
@@ -1436,15 +1838,16 @@ function draw() {
     if (state !== null) plot(tx, ty, state);
   }
   if (truck) rect(...mapPoint(truck.x, GROUND_Y - 4), 2, 1, MAGENTA);
-  for (const a of animals) plot(...mapPoint(a.x, a.y - 4), a.kind === 'bear' ? MAGENTA : WHITE);
+  for (const a of animals) plot(...mapPoint(a.x, a.y - 4), SPECIES[a.kind].color);
   for (const fb of fireballs) plot(...mapPoint(fb.x, fb.y), WHITE);
   const [mx, my] = mapPoint(p.x, p.y - 6);
   rect(mx, my - 1, 2, 2, p.state === 'dead' ? MAGENTA : WHITE);
 
   if (!started) {
-    centered(isTouch ? '< > WALK   JUMP X2   KNIFE' : '< > WALK  SPACE JUMP X2  X KNIFE', 72, WHITE);
-    centered('JUMP 3 FIREBALLS FOR A CHUTE', 88, CYAN);
-    centered('SURVIVE TILL THE TRUCK COMES', 104, CYAN);
+    centered(isTouch ? '< > WALK  V DUCK  JUMP X2  KNIFE' : '< > WALK  V DUCK  SPACE JUMP X2', 66, WHITE);
+    centered(isTouch ? 'IN THE AIR: ^ OR V TO STAB' : 'X KNIFE   IN THE AIR: ^ OR V STABS', 80, WHITE);
+    centered('JUMP 3 FIREBALLS FOR A CHUTE', 96, CYAN);
+    centered('SURVIVE TILL THE TRUCK COMES', 110, CYAN);
   } else if (p.state === 'dead' && p.age > RESTART_DELAY) {
     centered(isTouch ? 'TAP JUMP' : 'PRESS SPACE', 92, WHITE);
   } else if (p.state === 'falling' && p.hasChute && p.age > 2) {
