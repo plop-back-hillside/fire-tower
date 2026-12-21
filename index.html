@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="theme-color" content="#000000">
 <title>Fire Tower</title>
-<meta name="claude:search" content="A retro arcade game in the four-colour CGA style of the old PC game Sopwith. A forest ranger on a fire lookout tower dodges fireballs from a spreading forest fire, double-jumps with a heel click, ducks, slashes and stabs with a hunting knife against a bear, an eagle, a wolverine, wolves, rattlesnakes, a rabid marmot, a moose with flaming antlers, a mountain lion and a psychic sasquatch, earns a parachute, and escapes to a rescue truck before the burning tower or a third blaze finishes them. Plays with arrow keys, space, X and P, or on-screen buttons on a phone.">
+<meta name="claude:search" content="A retro 8-bit arcade game with NES-style graphics, chiptune sound effects and an original swamp-rock chiptune soundtrack. A forest ranger on a fire lookout tower dodges fireballs from a spreading forest fire, double-jumps with a heel click, ducks, slashes and stabs with a hunting knife against a bear, an eagle, a wolverine, wolves, rattlesnakes, a rabid marmot, a moose with flaming antlers, a mountain lion and a psychic sasquatch, earns a parachute, and escapes to a rescue truck before the burning tower or a third blaze finishes them. Plays with arrow keys, space, X, P and M for music, or on-screen buttons on a phone.">
 <style>
   html, body {
     margin: 0; height: 100%; background: #000; overflow: hidden;
@@ -35,17 +35,19 @@
     pointer-events: auto;
     width: 56px; height: 70px; box-sizing: border-box;
     display: flex; align-items: center; justify-content: center;
-    background: #000; color: #FF55FF;
-    border: 4px solid #55FFFF;
+    background: #1C1C1C; color: #FCFCFC;
+    border: 4px solid #7C7C7C; border-radius: 6px;
     font: bold 26px/1 "Courier New", monospace;
   }
-  .btn.jump { width: 76px; color: #FFFFFF; border-color: #FF55FF; font-size: 20px; }
-  .btn.knife { width: 62px; color: #FFFFFF; border-color: #55FFFF; font-size: 15px; }
-  .btn.chute { width: auto; height: 44px; color: #55FFFF; border-color: #FFFFFF; font-size: 16px; }
+  .btn.jump { width: 76px; color: #FCFCFC; background: #A81000; border-color: #F83800; border-radius: 50%; font-size: 18px; }
+  .btn.knife { width: 62px; color: #FCFCFC; background: #A81000; border-color: #F83800; border-radius: 50%; font-size: 13px; }
+  .btn.chute { width: auto; height: 44px; color: #FCFCFC; border-color: #BCBCBC; border-radius: 14px; font-size: 16px; }
   .btn.half { height: 33px; font-size: 18px; }
   .stack { display: flex; flex-direction: column; gap: 4px; }
   .btn.off { opacity: 0.3; }
-  .btn.on { background: #FF55FF; color: #000; opacity: 1; }
+  .btn.music { position: fixed; top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right));
+               width: 40px; height: 34px; font-size: 18px; border-width: 3px; color: #FCFCFC; border-color: #3CBCFC; }
+  .btn.on { background: #F8B800; color: #000; opacity: 1; }
   .cluster.actions { flex-direction: column; align-items: stretch; gap: 10px; }
   @media (orientation: landscape) {
     .cluster { gap: 8px; }
@@ -65,6 +67,7 @@
           aria-label="Fire Tower game. Arrow keys or the on-screen arrows walk; down ducks; space or the jump button jumps; X or the knife button slashes; down or up in midair stabs down or up; P or the chute button pulls the parachute."></canvas>
 </div>
 <div id="pad" aria-hidden="true">
+  <div class="btn music" data-key="music">&#9835;</div>
   <div class="cluster" id="arrows">
     <div class="btn" data-key="left">&#9664;</div>
     <div class="stack">
@@ -88,8 +91,25 @@
 const W = 320, H = 200;
 const TICK = 1000 / 18.2;              // the PC's timer interrupt rate
 const TICKS_PER_SEC = 18.2, TICKS_PER_MIN = 18.2 * 60;
-const BLACK = 0, CYAN = 1, MAGENTA = 2, WHITE = 3;
-const CGA = [0xFF000000, 0xFFFFFF55, 0xFFFF55FF, 0xFFFFFFFF]; // ABGR
+// Colours from the NES's palette. CYAN and MAGENTA keep their old names for
+// the HUD's light blue and red.
+const NES_COLOURS = {
+  BLACK: '000000', CYAN: '3CBCFC', MAGENTA: 'F83800', WHITE: 'FCFCFC', YELLOW: 'F8B800', ORANGE: 'E45C10',
+  DRED: 'A81000', PALEY: 'FCE0A8', DGREEN: '005800', GREEN: '00A800', LGREEN: '58D854', PINE: '004058',
+  PINE_EDGE: '008888', DBROWN: '503000', BROWN: 'AC7C00', TAN: 'F8D878', SKIN: 'FCBCB0', GREY: '7C7C7C',
+  LGREY: 'BCBCBC', DGREY: '444444', BRICK: '881400', RUST: 'C84C0C', BLUE: '0058F8', PURPLE: '6844FC',
+  SKY1: '0C0C48', SKY2: '201860', SKY3: '440C5C', SKY4: '6C0C3C', SKY5: '941C1C', MTN: '1C0C30', MTN_EDGE: '3C1C50',
+  DIRT: '3C2400', PINK: 'F878F8'
+};
+const COLOUR_NAMES = Object.keys(NES_COLOURS);
+const PALETTE = COLOUR_NAMES.map(n => {             // as ABGR words for the pixel buffer
+  const v = parseInt(NES_COLOURS[n], 16);
+  return (0xFF000000 | ((v & 0xFF) << 16) | (v & 0xFF00) | (v >> 16)) >>> 0;
+});
+const [BLACK, CYAN, MAGENTA, WHITE, YELLOW, ORANGE, DRED, PALEY, DGREEN, GREEN, LGREEN, PINE, PINE_EDGE,
+  DBROWN, BROWN, TAN, SKIN, GREY, LGREY, DGREY, BRICK, RUST, BLUE, PURPLE, SKY1, SKY2, SKY3, SKY4, SKY5,
+  MTN, MTN_EDGE, DIRT, PINK] = COLOUR_NAMES.map((_, i) => i);
+const RED = MAGENTA;
 
 const TOWER_X = 160;
 const ROOF_Y = 38, ROOF_HALF = 23;
@@ -154,7 +174,7 @@ function fitScreen() {
     }
   }
   gameBox.style.height = h + 'px';
-  // Whole-number scaling in physical pixels keeps every CGA pixel the same size,
+  // Whole-number scaling in physical pixels keeps every pixel the same size,
   // unless that would waste a lot of a small screen; then just fill it.
   const dpr = window.devicePixelRatio || 1;
   const fit = Math.min(w * dpr / W, h * dpr / H);
@@ -180,7 +200,10 @@ function line(x0, y0, x1, y1, c) {
   const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) || 1;
   for (let i = 0; i <= n; i++) plot(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, c);
 }
-const flicker = () => Math.random() < 0.5 ? MAGENTA : WHITE;
+const FIRE = [PALEY, YELLOW, ORANGE, RED, DRED];
+const flicker = () => FIRE[1 + Math.floor(Math.random() * 3)];
+// Flame colour along a tongue of fire: white-hot at the root, red at the tip.
+const flame = t => t < 0.2 ? PALEY : t < 0.45 ? YELLOW : t < 0.75 ? ORANGE : RED;
 const overlaps = (a, b) => a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1;
 
 // 5x7 font: each character is seven rows, one base-32 digit per row.
@@ -231,6 +254,28 @@ const SPRITES = {
   duck:      ['..222..', '2222222', '..333..', '.11111.', '3.111.3', '.22122.', '22...22'],
   duckSlash: ['..222..', '2222222', '..333..', '.11111.', '3.11133', '.22122.', '22...22']
 };
+// The ranger's art is drawn in four colours (2 hat and trousers, 3 skin, 1
+// shirt); this works out which part of the body each pixel is and colours it:
+// a brown campaign hat with a dark brim, khaki shirt and belt, green trousers, black boots.
+function rangerColours(rows) {
+  const shirtStart = rows.findIndex(r => r.includes('1'));
+  let lastLeg = -1;
+  rows.forEach((r, j) => { if (j > shirtStart && r.includes('2')) lastLeg = j; });
+  const faceRow = rows.findIndex((r, j) => j < shirtStart && /^[.3]+$/.test(r) && r.includes('3'));
+  return rows.map((r, j) => r.split('').map((c, i) => {
+    if (c === '.') return -1;
+    if (c === '2') {
+      if (j < shirtStart) return (r.match(/2/g) || []).length >= 5 ? DBROWN : BROWN;
+      return j === lastLeg ? BLACK : j === lastLeg - 1 ? DGREEN : GREEN;
+    }
+    if (c === '3') return j === faceRow && i === r.lastIndexOf('3') ? BLACK : SKIN;
+    if (c === '1') return j === shirtStart + 3 ? DBROWN : j === shirtStart + 1 && i === 4 ? YELLOW : TAN;
+    return +c;
+  }));
+}
+const RANGER = {};
+for (const pose in SPRITES) RANGER[pose] = rangerColours(SPRITES[pose]);
+
 // The animals, all facing right. 0 is a black fill (so they stand out against
 // the trees), 3 a white outline, 2 magenta, 1 cyan. Rows are padded out to the
 // widest, so a sprite can be written without counting dots.
@@ -280,6 +325,18 @@ const ART = {
   }
 };
 for (const kind in ART) for (const k in ART[kind]) ART[kind][k] = padRows(ART[kind][k]);
+// Each species' colours for the art's four digits: 0 fill, 1 and 2 markings, 3 outline.
+const COATS = {
+  bear:      { 0: DBROWN, 1: BROWN, 2: WHITE, 3: BROWN },
+  wolverine: { 0: DBROWN, 1: TAN, 2: WHITE, 3: BROWN },
+  wolf:      { 0: BLACK, 1: LGREY, 2: YELLOW, 3: GREY },
+  snake:     { 0: BLACK, 1: TAN, 2: BROWN, 3: TAN },
+  marmot:    { 0: BROWN, 1: TAN, 2: RED, 3: TAN },
+  moose:     { 0: DBROWN, 1: BROWN, 2: WHITE, 3: BROWN },
+  lion:      { 0: BLACK, 1: TAN, 2: TAN, 3: BROWN },
+  sasquatch: { 0: BRICK, 1: TAN, 2: RED, 3: RUST },
+  eagle:     { 0: BLACK, 1: TAN, 2: WHITE, 3: BROWN }
+};
 function sprite(rows, cx, top, turns, flip, recolor) {
   // turns: quarter rotations about the middle of the sprite
   const h = rows.length, w = rows[0].length, my = (h - 1) / 2, mx = (w - 1) / 2;
@@ -288,7 +345,7 @@ function sprite(rows, cx, top, turns, flip, recolor) {
     if (c === '.') continue;
     let dx = (flip ? w - 1 - i : i) - mx, dy = j - my;
     for (let t = 0; t < turns; t++) [dx, dy] = [-dy, dx];
-    plot(Math.floor(cx + dx), Math.floor(top + my + dy), recolor ? recolor(i, j) : +c);
+    plot(Math.floor(cx + dx), Math.floor(top + my + dy), recolor ? recolor(i, j, c) : +c);
   }
 }
 
@@ -328,29 +385,33 @@ function drawTree(t) {
   const trunk = 4, tiers = 3, top = base - h, leaf = h - trunk;
   const burning = treeBurning(t);
   const charred = t.litAt !== null && clock - t.litAt >= BURN_TICKS * 0.7;
+  // Far trees are cold blue-green; near trees green, lit from the right by the fire.
+  const fill = solid ? DGREEN : PINE, edge = solid ? GREEN : PINE_EDGE, shine = solid ? LGREEN : PINE_EDGE;
 
-  if (charred) {                       // a bare snag with stubby branches
-    line(x, base - 1, x, top + h * 0.3, MAGENTA);
+  if (charred) {                       // a bare black snag with stubby branches and glowing embers
+    line(x, base - 1, x, top + h * 0.3, DGREY);
+    line(x + 1, base - 1, x + 1, top + h * 0.45, BLACK);
     for (let j = 0; j < 4; j++) {
       const y = top + h * (0.4 + j * 0.13), len = 2 + (j % 2) * 2 + j;
-      line(x, y, x + (j % 2 ? len : -len), y - len * 0.7, MAGENTA);
+      line(x, y, x + (j % 2 ? len : -len), y - len * 0.7, DGREY);
     }
+    if (Math.random() < 0.3) plot(x + (Math.random() < 0.5 ? 0 : 1), top + h * (0.4 + Math.random() * 0.5), Math.random() < 0.5 ? RED : ORANGE);
   } else {
-    rect(x - 1, base - trunk, 2, trunk, MAGENTA);
+    rect(x - 1, base - trunk, 2, trunk, solid ? BROWN : DBROWN);
+    plot(x, base - trunk, DBROWN);
     for (let j = 0; j < leaf; j++) {
       const tier = Math.floor(j * tiers / leaf);
       const within = j * tiers / leaf - tier;
       const half = Math.round(tier * h * 0.05 + within * h * 0.17);
       const brim = within + tiers / leaf >= 1;
       for (let i = -half; i <= half; i++) {
-        const edge = Math.abs(i) >= half || brim;
-        const speck = solid && (i + j * 3) % 5 !== 0;
-        let c = edge || speck ? CYAN : BLACK;
-        if (burning && (c || Math.random() < 0.3)) c = Math.random() < 0.85 ? flicker() : BLACK;
+        let c = fill;
+        if (Math.abs(i) >= half || brim) c = i > 0 ? shine : edge;
+        else if (solid && i > 0 && (i + j * 3) % 5 === 0) c = edge;
+        else if (solid && i < 0 && (i - j * 2) % 7 === 0) c = BLACK;
+        if (burning && Math.random() < 0.75) c = Math.random() < 0.8 ? flicker() : DRED;
         plot(x + i, top + j, c);
       }
-      plot(x - half - 1, top + j, BLACK);
-      plot(x + half + 1, top + j, BLACK);
     }
   }
   if (burning) {                       // tongues of flame licking up from the crown
@@ -359,7 +420,7 @@ function drawTree(t) {
       const fx = x + Math.round((Math.random() - 0.5) * h * 0.4);
       const len = 4 + Math.floor(Math.random() * h * 0.4);
       for (let j = 0; j < len; j++) {
-        const c = j > len * 0.55 ? MAGENTA : WHITE, wob = Math.random() < 0.3 ? 1 : 0;
+        const c = flame(j / len), wob = Math.random() < 0.3 ? 1 : 0;
         plot(fx + wob, fy - j, c);
         if (j < len * 0.5) plot(fx + wob + 1, fy - j, c);
       }
@@ -368,39 +429,93 @@ function drawTree(t) {
 }
 
 function drawStatic() {
-  for (let x = 0; x < W; x++) plot(x, ground[x], WHITE);
+  // Night sky, banded and dithered the NES way, glowing red low down from the fire.
+  const bands = [[0, BLACK], [26, SKY1], [52, SKY2], [78, SKY3], [104, SKY4], [128, SKY5]];
+  for (let y = 0; y < GROUND_Y + 8; y++) {
+    let b = 0;
+    while (b + 1 < bands.length && y >= bands[b + 1][0]) b++;
+    const next = bands[b + 1];
+    for (let x = 0; x < W; x++) {
+      const dither = next && y >= next[0] - 6 && (x + y) % 2 === 0 && y >= next[0] - 6 + ((x >> 1) % 2) * 3;
+      plot(x, y, dither ? next[1] : bands[b][1]);
+    }
+  }
+  for (let k = 0; k < 60; k++) {          // stars
+    const sx = Math.floor(rnd() * W), sy = Math.floor(rnd() * 70);
+    plot(sx, sy, sy < 30 ? (k % 5 ? LGREY : WHITE) : GREY);
+    if (k % 13 === 0) { plot(sx - 1, sy, GREY); plot(sx + 1, sy, GREY); plot(sx, sy - 1, GREY); plot(sx, sy + 1, GREY); }
+  }
+  const mx = 268, my = 24;                 // the moon
+  for (let dy = -8; dy <= 8; dy++) for (let dx = -8; dx <= 8; dx++) {
+    const d = dx * dx + dy * dy;
+    if (d <= 64) plot(mx + dx, my + dy, d > 49 ? TAN : (dx - 2) * (dx - 2) + (dy + 1) * (dy + 1) < 5 || (dx + 3) * (dx + 3) + (dy - 3) * (dy - 3) < 3 ? TAN : PALEY);
+  }
+  // Two ranges of mountains, the far one lit along its ridge.
+  for (const [base, amp, col, rim, seedShift] of [[112, 34, MTN_EDGE, SKY3, 0.7], [132, 22, MTN, MTN_EDGE, 2.1]]) {
+    for (let x = 0; x < W; x++) {
+      const ridge = Math.round(base - amp * (0.55 + 0.25 * Math.sin(x / 23 + seedShift) + 0.15 * Math.sin(x / 9 + seedShift * 3) + 0.05 * Math.sin(x / 3.7)));
+      plot(x, ridge, rim);
+      for (let y = ridge + 1; y < GROUND_Y + 8; y++) plot(x, y, col);
+    }
+  }
+  // Grass on top, then dirt down to the status bar.
+  for (let x = 0; x < W; x++) {
+    plot(x, ground[x], GREEN);
+    plot(x, ground[x] + 1, DGREEN);
+    for (let y = ground[x] + 2; y < STATUS_Y; y++) plot(x, y, (x * 7 + y * 13) % 11 === 0 ? DBROWN : (x * 3 + y * 5) % 17 === 0 ? BROWN : DIRT);
+  }
 
-  // Tower legs, cross-bracing and ladder
+  // Tower: timber legs and cross-bracing, a steel ladder up the middle.
   const deckY = CABIN_BOTTOM;
   const bays = 5, bayH = (GROUND_Y - deckY) / bays;
   for (let b = 0; b < bays; b++) {
     const y0 = Math.round(deckY + b * bayH), y1 = Math.round(deckY + (b + 1) * bayH);
     const s0 = legSpread(y0), s1 = legSpread(y1);
-    line(TOWER_X - s0, y0, TOWER_X + s1, y1, CYAN);
-    line(TOWER_X + s0, y0, TOWER_X - s1, y1, CYAN);
-    if (b < bays - 1) line(TOWER_X - s1, y1, TOWER_X + s1, y1, WHITE);
+    line(TOWER_X - s0, y0, TOWER_X + s1, y1, DBROWN);
+    line(TOWER_X + s0, y0, TOWER_X - s1, y1, DBROWN);
+    if (b < bays - 1) {
+      line(TOWER_X - s1, y1, TOWER_X + s1, y1, BROWN);
+      line(TOWER_X - s1, y1 + 1, TOWER_X + s1, y1 + 1, DBROWN);
+    }
   }
   for (const side of [-1, 1]) for (const w of [0, 1]) {
-    line(TOWER_X + side * (legSpread(deckY) + w), deckY, TOWER_X + side * (legSpread(GROUND_Y) + w), GROUND_Y, WHITE);
+    line(TOWER_X + side * (legSpread(deckY) + w), deckY, TOWER_X + side * (legSpread(GROUND_Y) + w), GROUND_Y,
+         (side < 0) === (w === 0) ? DBROWN : TAN);
   }
-  rect(TOWER_X - 2, deckY, 5, GROUND_Y - deckY, BLACK);
-  line(TOWER_X - 2, deckY, TOWER_X - 2, GROUND_Y - 1, MAGENTA);
-  line(TOWER_X + 2, deckY, TOWER_X + 2, GROUND_Y - 1, MAGENTA);
-  for (let y = deckY + 3; y < GROUND_Y; y += 4) line(TOWER_X - 2, y, TOWER_X + 2, y, MAGENTA);
+  line(TOWER_X - 2, deckY, TOWER_X - 2, GROUND_Y - 1, GREY);
+  line(TOWER_X + 2, deckY, TOWER_X + 2, GROUND_Y - 1, GREY);
+  for (let y = deckY + 3; y < GROUND_Y; y += 4) line(TOWER_X - 1, y, TOWER_X + 1, y, LGREY);
+  for (const side of [-1, 1]) rect(TOWER_X + side * legSpread(GROUND_Y) - 2, GROUND_Y - 1, 5, 2, GREY);   // footings
 
-  // Cabin with windows, under the flat roof the ranger stands on
-  rect(TOWER_X - 20, deckY - 1, 41, 3, WHITE);
-  rect(TOWER_X - 15, ROOF_Y + 3, 31, 18, MAGENTA);
+  // The deck, the cabin with lit windows, and the flat roof the ranger stands on.
+  rect(TOWER_X - 20, deckY - 1, 41, 3, DBROWN);
+  line(TOWER_X - 20, deckY - 1, TOWER_X + 20, deckY - 1, BROWN);
+  for (let x = TOWER_X - 20; x <= TOWER_X + 20; x += 4) plot(x, deckY + 1, BLACK);
+  rect(TOWER_X - 15, ROOF_Y + 3, 31, 18, BRICK);
+  for (let y = ROOF_Y + 5; y < ROOF_Y + 21; y += 3) line(TOWER_X - 15, y, TOWER_X + 15, y, RUST);   // siding
+  line(TOWER_X + 15, ROOF_Y + 3, TOWER_X + 15, ROOF_Y + 20, DBROWN);
   for (let i = 0; i < 3; i++) {
-    rect(TOWER_X - 13 + i * 9, ROOF_Y + 6, 8, 7, BLACK);
-    rect(TOWER_X - 12 + i * 9, ROOF_Y + 7, 6, 5, CYAN);
+    const wx = TOWER_X - 13 + i * 9;
+    rect(wx, ROOF_Y + 6, 8, 7, DBROWN);
+    rect(wx + 1, ROOF_Y + 7, 6, 5, PALEY);
+    rect(wx + 1, ROOF_Y + 10, 6, 2, YELLOW);
+    line(wx + 4, ROOF_Y + 7, wx + 4, ROOF_Y + 11, DBROWN);
+    line(wx + 1, ROOF_Y + 9, wx + 6, ROOF_Y + 9, DBROWN);
   }
-  rect(TOWER_X - ROOF_HALF, ROOF_Y, ROOF_HALF * 2 + 1, 3, WHITE);
+  rect(TOWER_X - 2, ROOF_Y + 14, 5, 7, DBROWN);                    // door
+  plot(TOWER_X + 1, ROOF_Y + 17, YELLOW);
+  rect(TOWER_X - ROOF_HALF, ROOF_Y, ROOF_HALF * 2 + 1, 3, GREY);
+  line(TOWER_X - ROOF_HALF, ROOF_Y, TOWER_X + ROOF_HALF, ROOF_Y, LGREY);
+  line(TOWER_X - ROOF_HALF, ROOF_Y + 2, TOWER_X + ROOF_HALF, ROOF_Y + 2, DGREY);
+  line(TOWER_X + 8, ROOF_Y - 1, TOWER_X + 8, ROOF_Y - 7, LGREY);   // the radio aerial
+  plot(TOWER_X + 8, ROOF_Y - 8, RED);
 
-  // Status bar frame
-  line(0, STATUS_Y, W - 1, STATUS_Y, MAGENTA);
-  rect(112, STATUS_Y + 1, 1, H - STATUS_Y - 1, MAGENTA);
-  rect(207, STATUS_Y + 1, 1, H - STATUS_Y - 1, MAGENTA);
+  // Status bar: black, with a light blue frame, as NES games had it.
+  rect(0, STATUS_Y, W, H - STATUS_Y, BLACK);
+  line(0, STATUS_Y, W - 1, STATUS_Y, CYAN);
+  line(0, STATUS_Y + 1, W - 1, STATUS_Y + 1, BLUE);
+  rect(112, STATUS_Y + 2, 1, H - STATUS_Y - 2, BLUE);
+  rect(207, STATUS_Y + 2, 1, H - STATUS_Y - 2, BLUE);
 }
 const scenery = new Uint8Array(W * H);
 target = scenery;
@@ -412,11 +527,14 @@ target = frame;
 const MAP_X = 114, MAP_W = 92, MAP_Y = STATUS_Y + 2, MAP_H = 19;
 const mapPoint = (x, y) => [MAP_X + x * MAP_W / W, MAP_Y + y * MAP_H / STATUS_Y];
 
-// ---------------------------------------------------------------- PC speaker
-// One square-wave voice that is either on at some pitch, or off. A sound only
-// cuts in over one of the same or lower priority, as a game would arbitrate it.
-const speaker = {
-  ctx: null, osc: null, gate: null, busyUntil: 0, busyPriority: 0,
+// ---------------------------------------------------------------- NES sound
+// A little NES sound chip: two pulse (square) voices with selectable duty, a
+// stepped 4-bit triangle for bass, and an LFSR noise voice for drums and hits.
+// The music owns one set of these voices; sound effects have their own pulse
+// and noise voice, and, as on a real NES, a sound effect silences the music's
+// matching voice while it plays.
+const apu = {
+  ctx: null, master: null, voices: {}, ducks: {}, waves: {}, sfxBusy: {}, noiseBufs: {},
   wake() {
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
@@ -424,115 +542,387 @@ const speaker = {
       // On iPhone, play even with the ring/silent switch set to silent.
       try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* older Safari */ }
       this.ctx = new AC();
-      this.osc = this.ctx.createOscillator();
-      this.osc.type = 'square';
-      this.gate = this.ctx.createGain();
-      this.gate.gain.value = 0;
-      this.osc.connect(this.gate).connect(this.ctx.destination);
-      this.osc.start();
+      this.build();
     }
     if (this.ctx.state !== 'running') this.ctx.resume();
   },
-  // notes: [frequency, seconds] pairs; frequency 0 is silence
-  play(notes, priority = 0) {
-    if (!this.ctx) return;
-    let t = this.ctx.currentTime;
-    if (t < this.busyUntil && priority < this.busyPriority) return;
-    this.osc.frequency.cancelScheduledValues(t);
-    this.gate.gain.cancelScheduledValues(t);
-    for (const [freq, dur] of notes) {
-      if (freq) this.osc.frequency.setValueAtTime(freq, t);
-      this.gate.gain.setValueAtTime(freq ? 0.12 : 0, t);
-      t += dur;
+  build() {
+    const c = this.ctx;
+    this.master = c.createGain();
+    this.master.gain.value = 0.9;
+    this.master.connect(c.destination);
+    const harmonics = 48;
+    const pulse = duty => {
+      const re = new Float32Array(harmonics), im = new Float32Array(harmonics);
+      for (let n = 1; n < harmonics; n++) {
+        re[n] = Math.sin(2 * Math.PI * n * duty) / (Math.PI * n);
+        im[n] = (1 - Math.cos(2 * Math.PI * n * duty)) / (Math.PI * n);
+      }
+      return c.createPeriodicWave(re, im);
+    };
+    this.waves = { 0.125: pulse(0.125), 0.25: pulse(0.25), 0.5: pulse(0.5) };
+    // The NES triangle is 32 steps of a 4-bit counter: a slightly gritty triangle.
+    const steps = [];
+    for (let i = 0; i < 32; i++) steps.push(i < 16 ? 15 - i : i - 16);
+    const re = new Float32Array(harmonics), im = new Float32Array(harmonics);
+    for (let n = 1; n < harmonics; n++) {
+      for (let i = 0; i < 32; i++) {
+        const a = 2 * Math.PI * n * (i + 0.5) / 32, v = steps[i] / 7.5 - 1;
+        re[n] += v * Math.cos(a) / 16;
+        im[n] += v * Math.sin(a) / 16;
+      }
     }
-    this.gate.gain.setValueAtTime(0, t);
-    this.busyUntil = t;
-    this.busyPriority = priority;
+    this.waves.tri = c.createPeriodicWave(re, im);
+    // Noise: a 15-bit shift register, one step per sample; long mode hisses,
+    // short mode (93 steps) buzzes metallically.
+    const lfsr = (tap, length) => {
+      const buf = c.createBuffer(1, length, c.sampleRate), d = buf.getChannelData(0);
+      let r = 1;
+      for (let i = 0; i < length; i++) {
+        const bit = (r ^ (r >> tap)) & 1;
+        r = (r >> 1) | (bit << 14);
+        d[i] = r & 1 ? 0.8 : -0.8;
+      }
+      return buf;
+    };
+    this.noiseBufs = { long: lfsr(1, 32767), short: lfsr(6, 93) };
+    const make = (name, kind, level) => {
+      const out = c.createGain();          // envelope
+      out.gain.value = 0;
+      const duck = c.createGain();          // muted while a sound effect borrows the channel
+      out.connect(duck).connect(this.master);
+      duck.gain.value = 1;
+      const v = { kind, out, duck, level };
+      if (kind === 'noise') {
+        v.srcs = {};
+        v.gains = {};
+        for (const mode of ['long', 'short']) {
+          const s = c.createBufferSource();
+          s.buffer = this.noiseBufs[mode];
+          s.loop = true;
+          const g = c.createGain();
+          g.gain.value = mode === 'long' ? 1 : 0;
+          s.connect(g).connect(out);
+          s.start();
+          v.srcs[mode] = s;
+          v.gains[mode] = g;
+        }
+      } else {
+        v.osc = c.createOscillator();
+        v.osc.setPeriodicWave(kind === 'tri' ? this.waves.tri : this.waves[0.5]);
+        v.osc.connect(out);
+        v.osc.start();
+        v.duty = 0.5;
+      }
+      this.voices[name] = v;
+    };
+    make('p1', 'pulse', 0.13);
+    make('p2', 'pulse', 0.08);
+    make('tri', 'tri', 0.19);
+    make('noise', 'noise', 0.11);
+    make('sfxPulse', 'pulse', 0.10);
+    make('sfxNoise', 'noise', 0.12);
   },
-  silence() { this.play([], 9); this.busyUntil = 0; },
-  step(odd) { this.play([[odd ? 190 : 150, 0.012]], 0); },
-  launch() { this.play([[55, 0.02], [42, 0.02], [70, 0.015]], 0); },
-  poof() { this.play([[900, 0.006], [0, 0.01], [600, 0.006], [0, 0.01], [1300, 0.006]], 0); },
-  engine() { this.play([[48 + Math.random() * 14, 0.025]], 0); },
-  jump() { this.play([[300, 0.015], [450, 0.015], [650, 0.015], [900, 0.015]], 1); },
-  heelClick() { this.play([[1200, 0.015], [1700, 0.015], [0, 0.03], [2800, 0.006], [0, 0.03], [2800, 0.006]], 1); },
-  land() { this.play([[90, 0.02]], 1); },
-  cleared() { this.play([[1175, 0.04], [0, 0.02], [1568, 0.06]], 1); },
-  earned() { this.play([[523, 0.07], [659, 0.07], [784, 0.07], [1047, 0.07], [0, 0.04], [784, 0.06], [1047, 0.16]], 2); },
-  chuteOpen() { this.play([[200, 0.02], [0, 0.02], [140, 0.05]], 2); },
-  horn() { this.play([[392, 0.16], [0, 0.06], [392, 0.3]], 2); },
-  swish() { this.play([[2200, 0.006], [1600, 0.006], [1100, 0.006], [700, 0.008]], 1); },
-  thud() { this.play([[110, 0.03], [70, 0.04]], 2); },
+  // Set a voice at time t: frequency (Hz) for pulse/triangle, clock rate
+  // (0..1 of the sample rate) for noise; vol 0..1.
+  set(name, t, freq, vol, opts = {}) {
+    const v = this.voices[name];
+    if (!v) return;
+    if (v.kind === 'noise') {
+      for (const mode of ['long', 'short']) {
+        v.srcs[mode].playbackRate.setValueAtTime(Math.max(0.005, freq), t);
+        v.gains[mode].gain.setValueAtTime((opts.short ? mode === 'short' : mode === 'long') ? 1 : 0, t);
+      }
+    } else if (freq) {
+      v.osc.frequency.setValueAtTime(freq, t);
+    }
+    if (opts.duty && v.kind === 'pulse' && opts.duty !== v.duty) {
+      v.osc.setPeriodicWave(this.waves[opts.duty]);   // not schedulable; close enough
+      v.duty = opts.duty;
+    }
+    v.out.gain.setValueAtTime(vol * v.level, t);
+  },
+  cut(name, t) {
+    const v = this.voices[name];
+    if (!v) return;
+    v.out.gain.cancelScheduledValues(t);
+    if (v.osc) v.osc.frequency.cancelScheduledValues(t);
+    if (v.srcs) for (const s of Object.values(v.srcs)) s.playbackRate.cancelScheduledValues(t);
+    v.out.gain.setValueAtTime(0, t);
+  },
+  // A sound effect: steps of [freq or noise rate, seconds, volume?] on the
+  // effect pulse or noise voice. Arbitrated by priority like the old speaker.
+  sfx(voice, steps, priority = 0, opts = {}) {
+    if (!this.ctx || !this.voices.p1) return;
+    const now = this.ctx.currentTime, busy = this.sfxBusy[voice];
+    if (busy && now < busy.until && priority < busy.priority) return;
+    this.cut(voice, now);
+    let t = now;
+    for (const [f, d, vol = 1] of steps) {
+      this.set(voice, t, f, f ? vol : 0, opts);
+      t += d;
+    }
+    this.set(voice, t, 0, 0);
+    this.sfxBusy[voice] = { until: t, priority };
+    // The music's own voice of that kind falls silent meanwhile.
+    const duck = this.voices[voice === 'sfxPulse' ? 'p2' : 'noise'].duck.gain;
+    duck.cancelScheduledValues(now);
+    duck.setValueAtTime(0, now);
+    duck.setValueAtTime(1, t + 0.02);
+  },
+  silence() {
+    if (!this.ctx) return;
+    for (const name of ['sfxPulse', 'sfxNoise']) this.cut(name, this.ctx.currentTime);
+    this.sfxBusy = {};
+  }
+};
+
+// Sound effects, written for the chip: pulse sweeps and noise bursts.
+const decay = (rate, secs, vol = 1, n = 6, endRate = rate) => {
+  const steps = [];
+  for (let i = 0; i < n; i++) steps.push([rate + (endRate - rate) * i / n, secs / n, vol * (1 - i / n)]);
+  return steps;
+};
+const sweep = (f0, f1, secs, vol = 1, n = 8) => {
+  const steps = [];
+  for (let i = 0; i < n; i++) steps.push([f0 * Math.pow(f1 / f0, i / (n - 1)), secs / n, vol]);
+  return steps;
+};
+const jitter = (lo, hi, n, step, vol = 1) => Array.from({ length: n }, (_, i) => [lo + Math.random() * (hi - lo), step, vol * (1 - 0.5 * i / n)]);
+const speaker = {
+  wake() { apu.wake(); },
+  silence() { apu.silence(); },
+  step(odd) { apu.sfx('sfxNoise', [[odd ? 0.55 : 0.4, 0.018, 0.25]], 0); },
+  launch() { apu.sfx('sfxNoise', decay(0.06, 0.12, 0.6, 5, 0.03), 0); },
+  poof() { apu.sfx('sfxNoise', decay(0.5, 0.12, 0.7, 6, 0.2), 0); },
+  engine() { apu.sfx('sfxNoise', [[0.025 + Math.random() * 0.01, 0.03, 0.45]], 0); },
+  jump() { apu.sfx('sfxPulse', sweep(330, 990, 0.1, 0.8), 1, { duty: 0.25 }); },
+  heelClick() {
+    apu.sfx('sfxPulse', [[1400, 0.02], [2100, 0.02], [0, 0.03], [2800, 0.012], [0, 0.03], [2800, 0.012]], 1, { duty: 0.125 });
+    apu.sfx('sfxNoise', [[0.9, 0.01, 0.6], [0, 0.04], [0.9, 0.01, 0.6]], 1, { short: true });
+  },
+  land() { apu.sfx('sfxNoise', decay(0.1, 0.05, 0.7, 3, 0.05), 1); },
+  cleared() { apu.sfx('sfxPulse', [[988, 0.05], [1319, 0.12, 0.8]], 1, { duty: 0.5 }); },
+  earned() { apu.sfx('sfxPulse', [523, 659, 784, 1047, 0, 784, 1047, 1319].map((f, i) => [f, i === 7 ? 0.22 : 0.06]), 2, { duty: 0.25 }); },
+  chuteOpen() {
+    apu.sfx('sfxNoise', decay(0.3, 0.25, 0.8, 8, 0.08), 2);
+    apu.sfx('sfxPulse', sweep(220, 110, 0.12, 0.6, 4), 2, { duty: 0.5 });
+  },
+  horn() { apu.sfx('sfxPulse', [[392, 0.18], [0, 0.06], [392, 0.18], [494, 0.3]], 2, { duty: 0.5 }); },
+  swish() { apu.sfx('sfxNoise', decay(1, 0.07, 0.7, 5, 0.35), 1); },
+  thud() {
+    apu.sfx('sfxNoise', decay(0.07, 0.1, 1, 5, 0.03), 2);
+    apu.sfx('sfxPulse', sweep(140, 60, 0.08, 0.7, 4), 2, { duty: 0.5 });
+  },
   roar() {
-    const notes = [];
-    for (let i = 0; i < 28; i++) notes.push([70 + Math.random() * 70 - i, 0.012]);
-    this.play(notes, 2);
+    apu.sfx('sfxPulse', jitter(55, 120, 26, 0.014, 0.9), 2, { duty: 0.125 });
+    apu.sfx('sfxNoise', decay(0.08, 0.36, 0.8, 8, 0.03), 2);
   },
-  screech() { this.play([[2800, 0.03], [2500, 0.03], [2200, 0.04], [1800, 0.05]], 1); },
-  growl() {
-    const notes = [];
-    for (let i = 0; i < 14; i++) notes.push([110 + Math.random() * 90, 0.01], [0, 0.004]);
-    this.play(notes, 1);
-  },
+  screech() { apu.sfx('sfxPulse', sweep(3000, 1700, 0.16, 0.7, 10), 1, { duty: 0.125 }); },
+  growl() { apu.sfx('sfxPulse', jitter(90, 190, 16, 0.013, 0.8), 1, { duty: 0.25 }); },
   howl() {
-    const notes = [];
-    for (let i = 0; i < 40; i++) notes.push([420 + 260 * Math.sin(Math.PI * i / 40) + (i % 2) * 12, 0.012]);
-    this.play(notes, 1);
+    const steps = [];
+    for (let i = 0; i < 36; i++) steps.push([440 + 300 * Math.sin(Math.PI * i / 36) + (i % 2) * 14, 0.014, 0.7]);
+    apu.sfx('sfxPulse', steps, 1, { duty: 0.5 });
   },
-  rattle() {
-    const notes = [];
-    for (let i = 0; i < 24; i++) notes.push([i % 2 ? 0 : 3000 + Math.random() * 1500, 0.008]);
-    this.play(notes, 1);
-  },
-  hiss() {
-    const notes = [];
-    for (let i = 0; i < 20; i++) notes.push([4000 + Math.random() * 3000, 0.008]);
-    this.play(notes, 2);
-  },
-  squeak() { this.play([[2600, 0.02], [3200, 0.02], [0, 0.02], [2900, 0.02]], 1); },
+  rattle() { apu.sfx('sfxNoise', Array.from({ length: 24 }, (_, i) => [i % 2 ? 0 : 0.8, 0.009, 0.5]), 1, { short: true }); },
+  hiss() { apu.sfx('sfxNoise', decay(1, 0.2, 0.7, 6, 0.8), 2); },
+  squeak() { apu.sfx('sfxPulse', [[2600, 0.025], [3300, 0.025], [0, 0.02], [2900, 0.03]], 1, { duty: 0.25 }); },
   bellow() {
-    const notes = [];
-    for (let i = 0; i < 30; i++) notes.push([90 - i + (i % 3) * 25, 0.014]);
-    this.play(notes, 2);
+    apu.sfx('sfxPulse', Array.from({ length: 26 }, (_, i) => [95 - i + (i % 3) * 22, 0.016, 0.9]), 2, { duty: 0.125 });
+    apu.sfx('sfxNoise', decay(0.04, 0.4, 0.6, 6, 0.02), 2);
   },
   scream() {
-    const notes = [];
-    for (let i = 0; i < 26; i++) notes.push([1500 - i * 30 + Math.random() * 300, 0.01]);
-    this.play(notes, 1);
+    apu.sfx('sfxPulse', Array.from({ length: 24 }, (_, i) => [1700 - i * 35 + Math.random() * 250, 0.011, 0.8]), 1, { duty: 0.125 });
+    apu.sfx('sfxNoise', decay(0.7, 0.25, 0.4, 5, 0.3), 1);
   },
-  psychic() {
-    const notes = [];
-    for (let i = 0; i < 36; i++) notes.push([600 + 400 * Math.sin(i * 1.3) + i * 20, 0.01]);
-    this.play(notes, 2);
-  },
-  whistle(freq) { this.play([[freq, 0.12]], 2); },  // refreshed every tick while falling
-  sizzle() {
-    const notes = [];
-    for (let i = 0; i < 45; i++) notes.push([Math.random() < 0.3 ? 0 : 1400 + Math.random() * 2400, 0.008]);
-    this.play(notes, 2);
-  },
-  fanfare() {
-    const tune = [392, 0, 392, 0, 523, 659, 0, 523, 659, 784, 0, 784, 1047];
-    this.play(tune.map(f => [f, f ? 0.09 : 0.03]), 3);
-  },
+  psychic() { apu.sfx('sfxPulse', Array.from({ length: 40 }, (_, i) => [500 + 350 * Math.sin(i * 1.1) + i * 18, 0.01, 0.6]), 2, { duty: 0.25 }); },
+  whistle(freq) { apu.sfx('sfxPulse', [[freq, 0.12, 0.7]], 2, { duty: 0.5 }); },  // refreshed every tick while falling
+  sizzle() { apu.sfx('sfxNoise', Array.from({ length: 30 }, () => [0.5 + Math.random() * 0.5, 0.011, 0.7]), 2, { short: Math.random() < 0.5 }); },
+  fanfare() { music.jingle('escape'); },
   boom() {
-    const notes = [[1800, 0.01], [60, 0.03]], n = 120;
-    for (let i = 0; i < n; i++) notes.push([30 + Math.random() * (40 + 600 * (1 - i / n)), 0.009]);
-    for (let i = 0; i < 8; i++) notes.push([0, 0.02 + Math.random() * 0.05], [60 + Math.random() * 200, 0.015]);
-    this.play(notes, 3);
+    apu.sfx('sfxNoise', decay(0.35, 1.0, 1, 20, 0.012), 3);
+    apu.sfx('sfxPulse', jitter(40, 110, 30, 0.02, 0.8), 3, { duty: 0.125 });
   },
   splat() {
-    const notes = [[70, 0.03]], n = 110;
-    for (let i = 0; i < n; i++) {                     // random pitches whose ceiling drops away
-      const fade = 1 - i / n;
-      notes.push([35 + Math.random() * (60 + 2200 * fade * fade), 0.008]);
+    apu.sfx('sfxNoise', decay(0.45, 0.55, 1, 14, 0.02), 3);
+    const drops = [[0, 0.25]];
+    for (let i = 0; i < 5; i++) {
+      const f = 500 + Math.random() * 700;
+      drops.push([f, 0.02, 0.6], [f * 1.5, 0.02, 0.5], [0, 0.04 + Math.random() * 0.06]);
     }
-    for (let i = 0; i < 6; i++) {                     // droplets pattering down
-      notes.push([0, 0.03 + Math.random() * 0.05]);
-      const f = 300 + Math.random() * 500;
-      notes.push([f, 0.008], [f * 1.5, 0.008], [f * 2.1, 0.008]);
+    apu.sfx('sfxPulse', drops, 3, { duty: 0.25 });
+  }
+};
+
+// ---------------------------------------------------------------- music
+// An original swamp-rock theme in C# minor at about 128 beats a minute:
+// a chugging chromatic triangle bass, a 25% pulse lead with vibrato, 12.5%
+// off-beat chord stabs, and noise drums. Notes are "name:sixteenths".
+const NOTE_INDEX = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+const midiOf = name => {
+  const m = /^([A-G])(#|b)?(-?\d)$/.exec(name);
+  return 12 * (+m[3] + 1) + NOTE_INDEX[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0);
+};
+const hz = midi => 440 * Math.pow(2, (midi - 69) / 12);
+function parseVoice(src) {
+  const events = [];
+  let at = 0;
+  for (const tok of src.trim().split(/\s+/)) {
+    const [name, len] = tok.split(':');
+    if (name !== 'r') events.push({ at, len: +len, what: name });
+    at += +len;
+  }
+  return { events, length: at };
+}
+
+const THEME_LEAD = `
+  G#4:2 B4:2 C#5:4 B4:2 G#4:2 E4:4   F#4:2 G4:2 G#4:6 r:6
+  G#4:2 B4:2 C#5:4 E5:4 C#5:2 B4:2   C#5:6 B4:2 G#4:8
+  A4:2 C#5:2 E5:4 C#5:2 A4:2 E5:4    F#5:4 E5:2 C#5:2 E5:8
+  D#5:4 C5:4 G#4:4 D#5:4             C5:2 D#5:2 F#5:4 E5:2 D#5:2 C5:4
+  A4:4 C#5:4 F#5:6 E5:2              F#5:2 E5:2 C#5:2 A4:2 C#5:8
+  E5:2 C#5:2 G#4:4 E5:2 C#5:2 G#4:4  G4:2 G#4:2 B4:4 C#5:8
+  C#5:2 E5:2 A5:4 G#5:2 E5:2 C#5:4   D#5:2 F#5:2 B5:4 A5:2 F#5:2 D#5:4
+  E5:4 D#5:2 C#5:2 B4:4 G#4:4        G#4:2 C5:2 D#5:2 F#5:2 G#5:8`;
+// One chord per bar: [bass root, two stab notes]
+const THEME_CHORDS = [
+  ['C#2', 'E4', 'G#4'], ['C#2', 'E4', 'G#4'], ['C#2', 'E4', 'G#4'], ['C#2', 'E4', 'G#4'],
+  ['A1', 'C#4', 'E4'], ['A1', 'C#4', 'E4'], ['G#1', 'C4', 'D#4'], ['G#1', 'C4', 'D#4'],
+  ['F#1', 'A3', 'C#4'], ['F#1', 'A3', 'C#4'], ['C#2', 'E4', 'G#4'], ['C#2', 'E4', 'G#4'],
+  ['A1', 'C#4', 'E4'], ['B1', 'D#4', 'F#4'], ['C#2', 'E4', 'G#4'], ['G#1', 'C4', 'D#4']
+];
+function themeBass() {
+  // A chugging eighth-note riff on each root, with a bluesy climb on every
+  // second bar and a chromatic walk-up into the next section.
+  const out = [];
+  THEME_CHORDS.forEach(([root], bar) => {
+    const r = midiOf(root);
+    const climb = bar % 2 === 1;
+    let pat = climb ? [0, 0, 12, 0, 3, 5, 6, 7] : [0, 0, 12, 0, -2, 0, 3, 0];
+    if (bar === 7) pat = [0, 0, 12, 0, -2, -1, 0, 1];          // walk toward the bridge
+    if (bar === 15) pat = [0, 12, 0, 12, 2, 3, 4, 5];          // and back to the top
+    for (const d of pat) out.push(r + d + ':2');
+  });
+  return out.map(t => { const [m, l] = t.split(':'); return 'm' + m + ':' + l; }).join(' ');
+}
+function themeStabs() {
+  const out = [];
+  THEME_CHORDS.forEach(([, a, b]) => {
+    for (let q = 0; q < 4; q++) out.push('r:2', (q % 2 ? b : a) + ':1', 'r:1');
+  });
+  return out.join(' ');
+}
+function themeDrums() {
+  const groove = 'K:2 h:2 S:2 h:2 K:2 K:1 h:1 S:2 h:1 h:1';
+  const fill = 'K:2 h:2 S:2 h:2 S:1 S:1 S:1 S:1 S:1 S:1 S:1 S:1';
+  const out = [];
+  for (let bar = 0; bar < 16; bar++) out.push(bar % 8 === 7 ? fill : groove);
+  return out.join(' ');
+}
+const SONGS = {
+  theme: { loop: true, tempo: 128, voices: { p1: THEME_LEAD, p2: themeStabs(), tri: themeBass(), noise: themeDrums() } },
+  escape: { loop: false, tempo: 150, voices: {
+    p1: 'C#5:2 E5:2 G#5:2 C#6:6 B5:2 C#6:12',
+    p2: 'G#4:2 C#5:2 E5:2 G#5:6 F#5:2 G#5:12',
+    tri: 'C#3:2 E3:2 G#3:2 A3:6 B3:2 C#3:12',
+    noise: 'K:2 K:2 K:2 S:6 S:2 K:12' } },
+  death: { loop: false, tempo: 110, voices: {
+    p1: 'G#4:3 G4:3 F#4:3 F4:3 E4:12',
+    tri: 'C#3:3 C3:3 B2:3 A#2:3 A2:12',
+    noise: 'S:3 r:9 K:12' } }
+};
+const DRUMS = {                                   // noise rate, seconds, volume, short mode
+  K: { steps: decay(0.06, 0.09, 1, 4, 0.02) },
+  S: { steps: decay(0.32, 0.11, 0.9, 4, 0.22) },
+  h: { steps: [[1, 0.025, 0.45]] }
+};
+const music = {
+  on: true, song: null, name: null, start: 0, timer: null, next: {},
+  play(name, tempoScale = 1) {
+    if (!apu.ctx || !apu.voices.p1) return;
+    this.stop();
+    const def = SONGS[name];
+    const secPer16 = 60 / (def.tempo * tempoScale) / 4;
+    this.song = { def, secPer16, voices: {}, length: 0 };
+    for (const v in def.voices) {
+      const src = v === 'tri' && name === 'theme' ? def.voices[v] : def.voices[v];
+      const parsed = parseVoice(src);
+      this.song.voices[v] = parsed;
+      this.song.length = Math.max(this.song.length, parsed.length);
     }
-    this.play(notes, 3);
+    this.name = name;
+    this.start = apu.ctx.currentTime + 0.05;
+    this.next = {};
+    for (const v in this.song.voices) this.next[v] = { i: 0, loop: 0 };
+    this.timer = setInterval(() => this.schedule(), 25);
+    this.schedule();
+  },
+  stop() {
+    clearInterval(this.timer);
+    this.timer = null;
+    this.name = null;
+    if (!apu.ctx || !apu.voices.p1) return;
+    const now = apu.ctx.currentTime;
+    for (const v of ['p1', 'p2', 'tri', 'noise']) apu.cut(v, now);
+  },
+  jingle(name) {
+    if (!this.on) return this.stop();
+    this.play(name);
+  },
+  toggle() {
+    this.on = !this.on;
+    if (!this.on) this.stop();
+  },
+  schedule() {
+    const s = this.song, horizon = apu.ctx.currentTime + 0.2;
+    if (!s) return;
+    let finished = true;
+    for (const v in s.voices) {
+      const { events, length } = s.voices[v], cur = this.next[v];
+      while (true) {
+        if (cur.i >= events.length) {
+          if (!s.def.loop) break;
+          cur.i = 0;
+          cur.loop++;
+        }
+        const ev = events[cur.i];
+        const t = this.start + (ev.at + cur.loop * s.length) * s.secPer16;
+        if (t > horizon) break;
+        this.note(v, ev, t, s.secPer16);
+        cur.i++;
+      }
+      if (s.def.loop || cur.i < events.length) finished = false;
+    }
+    if (finished && apu.ctx.currentTime > this.start + s.length * s.secPer16) this.stop();
+  },
+  note(v, ev, t, secPer16) {
+    const dur = ev.len * secPer16;
+    if (v === 'noise') {
+      const drum = DRUMS[ev.what];
+      let tt = t;
+      for (const [rate, d, vol] of drum.steps) { apu.set('noise', tt, rate, vol); tt += d; }
+      apu.set('noise', tt, 0.1, 0);
+      return;
+    }
+    const midi = ev.what[0] === 'm' ? +ev.what.slice(1) : midiOf(ev.what);
+    const f = hz(midi);
+    if (v === 'tri') {                         // no volume control on the triangle: just on and off
+      apu.set('tri', t, f, 1);
+      apu.set('tri', t + dur * 0.85, f, 0);
+    } else if (v === 'p2') {                   // short staccato chord stabs
+      apu.set('p2', t, f, 0.7, { duty: 0.125 });
+      apu.set('p2', t + Math.min(dur, 0.07), f, 0);
+    } else {                                   // the lead: a little attack, then vibrato on long notes
+      apu.set('p1', t, f, 1, { duty: 0.25 });
+      apu.set('p1', t + 0.04, f, 0.8);
+      if (dur > 0.25) {
+        for (let k = 0, tt = t + 0.14; tt < t + dur * 0.9; k++, tt += 1 / 30) {
+          apu.set('p1', tt, f * (1 + 0.006 * Math.sin(k * 1.4)), Math.max(0.45, 0.8 - k * 0.02));
+        }
+      }
+      apu.set('p1', t + dur * 0.9, f, 0);
+    }
   }
 };
 
@@ -540,10 +930,10 @@ const speaker = {
 // Keyboard and touch each keep their own "held" set; a press of either also
 // leaves a tap, so a press shorter than one tick still counts.
 const keyHeld = { left: false, right: false, up: false, down: false };
-const touchHeld = { left: false, right: false, up: false, down: false, jump: false, chute: false, knife: false };
-const tapped = { left: false, right: false, up: false, down: false, jump: false, chute: false, knife: false };
+const touchHeld = { left: false, right: false, up: false, down: false, jump: false, chute: false, knife: false, music: false };
+const tapped = { left: false, right: false, up: false, down: false, jump: false, chute: false, knife: false, music: false };
 const KEYS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Space: 'jump', Enter: 'jump',
-               KeyP: 'chute', KeyX: 'knife', KeyK: 'knife' };
+               KeyP: 'chute', KeyX: 'knife', KeyK: 'knife', KeyM: 'music' };
 
 addEventListener('keydown', e => {
   const key = KEYS[e.code];
@@ -570,7 +960,7 @@ function readTouches(e) {
     fitScreen();
   }
   // Which button is under each finger now; sliding between arrows works.
-  const now = { left: false, right: false, up: false, down: false, jump: false, chute: false, knife: false };
+  const now = { left: false, right: false, up: false, down: false, jump: false, chute: false, knife: false, music: false };
   for (const t of e.touches) {
     const el = document.elementFromPoint(t.clientX, t.clientY);
     const btn = el && el.closest('[data-key]');
@@ -595,7 +985,11 @@ function letGo() {
   speaker.silence();
 }
 addEventListener('blur', letGo);
-document.addEventListener('visibilitychange', () => { if (document.hidden) letGo(); });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return;
+  letGo();
+  if (apu.ctx) apu.ctx.suspend();       // the music pauses with the page
+});
 
 // ---------------------------------------------------------------- game
 let player, bits, fireballs, clock, lit, igniteOrder, cleared, banner, towerFires, truck, animals, spawned, rings;
@@ -641,6 +1035,7 @@ function sparks(x, y, n, speed, life) {
 }
 
 function splat() {
+  music.jingle('death');
   player.state = 'dead';
   player.age = 0;
   player.y = groundAt(player.x);
@@ -651,19 +1046,20 @@ function splat() {
     bits.push({
       x: player.x, y: player.y - 2,
       vx: Math.cos(a) * v * 0.8, vy: -Math.sin(a) * v,
-      c: [MAGENTA, MAGENTA, MAGENTA, WHITE, CYAN][i % 5],
+      c: [RED, RED, DRED, TAN, GREEN][i % 5],
       size: i % 6 === 0 ? 2 : 1
     });
   }
   for (let i = -8; i <= 8; i++) {
-    stain(player.x + i, groundAt(player.x + i), MAGENTA);
-    if (Math.abs(i) < 6 && Math.random() < 0.7) stain(player.x + i, groundAt(player.x + i) + 1, MAGENTA);
+    stain(player.x + i, groundAt(player.x + i), DRED);
+    if (Math.abs(i) < 6 && Math.random() < 0.7) stain(player.x + i, groundAt(player.x + i) + 1, RED);
   }
 }
 
 function explode() {
   // The third blaze: the ranger goes up like a powder keg.
   const p = player;
+  music.jingle('death');
   p.state = 'dead';
   p.exploded = true;
   p.age = 0;
@@ -674,7 +1070,7 @@ function explode() {
     const a = Math.random() * Math.PI * 2, v = 1 + Math.random() * 6;
     const debris = i % 3 === 0;
     bits.push({ x: cx, y: cy, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 2,
-                c: debris ? [MAGENTA, CYAN, WHITE][i % 3 === 0 ? (i / 3) % 3 : 0] : flicker(),
+                c: debris ? [RED, TAN, GREEN][i % 3 === 0 ? (i / 3) % 3 : 0] : flicker(),
                 size: i % 7 === 0 ? 2 : 1, life: debris ? undefined : 6 + Math.floor(Math.random() * 10) });
   }
 }
@@ -808,36 +1204,43 @@ function struck(dir, power) {
 //   swipe:  claws or teeth at close range       bite:   a low strike; jump it
 //   lunge:  a leap from a distance; duck it      charge: a run across the roof; jump it
 const SPECIES = {
-  bear:      { name: 'THE BEAR', hearts: 10, walk: 0.9, climb: 0.6, roof: 0.6, attack: 'swipe', reach: 10, windup: 6, cool: 28, power: 6, sound: 'roar', color: MAGENTA },
-  wolverine: { name: 'THE WOLVERINE', hearts: 5, walk: 1.4, climb: 1.1, roof: 1.1, attack: 'swipe', reach: 8, windup: 3, cool: 9, power: 3, stun: 0.4, sound: 'growl', color: CYAN },
-  wolf:      { name: 'A WOLF', hearts: 4, walk: 1.7, climb: 0.8, roof: 0.9, attack: 'lunge', keep: 22, windup: 7, cool: 30, power: 5, leap: 2.7, sound: 'howl', color: CYAN },
-  snake:     { name: 'A RATTLER', hearts: 1, walk: 0.7, climb: 0.55, roof: 0.6, attack: 'bite', reach: 11, windup: 9, cool: 22, sound: 'rattle', color: WHITE },
-  marmot:    { name: 'THE MARMOT', hearts: 3, walk: 1.5, climb: 1.2, roof: 1.3, attack: 'swipe', reach: 7, windup: 2, cool: 7, power: 2.5, hops: true, sound: 'squeak', color: WHITE },
-  moose:     { name: 'THE MOOSE', hearts: 12, walk: 0.7, climb: 0.35, roof: 0.5, attack: 'charge', windup: 12, cool: 40, power: 5, knock: 0.4, fireproof: true, sound: 'bellow', color: MAGENTA },
-  lion:      { name: 'THE MOUNTAIN LION', hearts: 7, walk: 1.5, climb: 1.0, roof: 0.8, attack: 'lunge', keep: 28, windup: 10, cool: 26, power: 6, leap: 2.7, sound: 'scream', color: MAGENTA },
-  sasquatch: { name: 'SASQUATCH', hearts: 20, walk: 0.7, climb: 0.4, roof: 0.5, attack: 'swipe', reach: 11, windup: 8, cool: 30, power: 7, knock: 0.4, psychic: true, upright: true, sound: 'roar', color: WHITE },
+  bear:      { name: 'THE BEAR', hearts: 10, walk: 0.9, climb: 0.6, roof: 0.6, attack: 'swipe', reach: 10, windup: 6, cool: 28, power: 6, sound: 'roar', color: BROWN },
+  wolverine: { name: 'THE WOLVERINE', hearts: 5, walk: 1.4, climb: 1.1, roof: 1.1, attack: 'swipe', reach: 8, windup: 3, cool: 9, power: 3, stun: 0.4, sound: 'growl', color: TAN },
+  wolf:      { name: 'A WOLF', hearts: 4, walk: 1.7, climb: 0.8, roof: 0.9, attack: 'lunge', keep: 22, windup: 7, cool: 30, power: 5, leap: 2.7, sound: 'howl', color: LGREY },
+  snake:     { name: 'A RATTLER', hearts: 1, walk: 0.7, climb: 0.55, roof: 0.6, attack: 'bite', reach: 11, windup: 9, cool: 22, sound: 'rattle', color: TAN },
+  marmot:    { name: 'THE MARMOT', hearts: 3, walk: 1.5, climb: 1.2, roof: 1.3, attack: 'swipe', reach: 7, windup: 2, cool: 7, power: 2.5, hops: true, sound: 'squeak', color: TAN },
+  moose:     { name: 'THE MOOSE', hearts: 12, walk: 0.7, climb: 0.35, roof: 0.5, attack: 'charge', windup: 12, cool: 40, power: 5, knock: 0.4, fireproof: true, sound: 'bellow', color: BROWN },
+  lion:      { name: 'THE MOUNTAIN LION', hearts: 7, walk: 1.5, climb: 1.0, roof: 0.8, attack: 'lunge', keep: 28, windup: 10, cool: 26, power: 6, leap: 2.7, sound: 'scream', color: TAN },
+  sasquatch: { name: 'SASQUATCH', hearts: 20, walk: 0.7, climb: 0.4, roof: 0.5, attack: 'swipe', reach: 11, windup: 8, cool: 30, power: 7, knock: 0.4, psychic: true, upright: true, sound: 'roar', color: RUST },
   eagle:     { name: 'THE EAGLE', hearts: EAGLE_HEARTS, color: WHITE }
 };
-// Who comes on each level, and how many seconds in.
-const ROSTER = {
-  1: [],
+// Who comes on each level, and how many seconds in: the level's new animal,
+// then one random animal from an earlier level.
+const NEW_ANIMALS = {
   2: [['eagle', 3]],
-  3: [['bear', 3], ['eagle', 10]],
-  4: [['wolverine', 3], ['bear', 16]],
-  5: [['wolf', 3], ['wolf', 7], ['eagle', 14]],
-  6: [['snake', 3], ['snake', 6], ['snake', 9], ['snake', 13], ['wolverine', 20]],
-  7: [['marmot', 3], ['marmot', 7], ['eagle', 14]],
-  8: [['moose', 3], ['snake', 14], ['snake', 18]],
-  9: [['lion', 3], ['eagle', 12]],
-  10: [['sasquatch', 3], ['eagle', 18]]
+  3: [['bear', 3]],
+  4: [['wolverine', 3]],
+  5: [['wolf', 3], ['wolf', 7]],
+  6: [['snake', 3], ['snake', 6], ['snake', 9], ['snake', 13]],
+  7: [['marmot', 3], ['marmot', 7]],
+  8: [['moose', 3]],
+  9: [['lion', 3]],
+  10: [['sasquatch', 3]]
 };
 const LEVEL_INTROS = { 2: 'WATCH THE SKIES', 3: 'A BEAR IS COMING', 4: 'WOLVERINE!', 5: 'WOLVES!',
   6: 'RATTLESNAKES!', 7: 'RABID MARMOTS!', 8: 'THE MOOSE IS ON FIRE', 9: 'MOUNTAIN LION', 10: 'SASQUATCH!' };
+let rosterFor = { level: 0, list: [] };
 function roster() {
-  if (level < 1 || ROSTER[level]) return ROSTER[level] || [];
-  const pool = ['bear', 'wolverine', 'wolf', 'snake', 'marmot', 'moose', 'lion', 'eagle'];
-  const pick = n => pool[(level * 7 + n * 3) % pool.length];
-  return [['sasquatch', 3], [pick(1), 10], [pick(2), 20]];
+  if (rosterFor.level !== level) {          // chosen once per level, kept through retries
+    const newest = Math.min(level, 10);
+    const list = [...(NEW_ANIMALS[newest] || [])];
+    const earlier = [];
+    for (let l = 2; l < newest; l++) earlier.push(NEW_ANIMALS[l][0][0]);
+    if (level > 10) earlier.push('sasquatch');
+    if (earlier.length) list.push([earlier[Math.floor(Math.random() * earlier.length)], level >= 6 ? 16 : 12]);
+    rosterFor = { level, list: level < 2 ? [] : list };
+  }
+  return rosterFor.list;
 }
 
 function bearPath(side) {              // up a tower leg, onto the deck, up the cabin wall, over the roof edge
@@ -913,7 +1316,7 @@ function hurtAnimal(a, dir, byFire) {
     for (let i = 0; i < 70; i++) {
       const ang = Math.random() * Math.PI * 2, v = 1 + Math.random() * 5;
       bits.push({ x: a.x, y: a.y - 4, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v - 2,
-                  c: i % 3 ? flicker() : WHITE, size: i % 6 ? 1 : 2, life: 6 + Math.floor(Math.random() * 12) });
+                  c: i % 3 ? flicker() : PALEY, size: i % 6 ? 1 : 2, life: 6 + Math.floor(Math.random() * 12) });
     }
     banner = { text: S.name + ' IS DOWN!', c: CYAN, ticks: 40 };
     return true;
@@ -1349,6 +1752,11 @@ function tick() {
   const down = keyHeld.down || touchHeld.down || tapped.down;
   if (move || tapped.jump) started = true;
   if (banner && --banner.ticks <= 0) banner = null;
+  if (tapped.music) music.toggle();
+  // The level theme plays while the ranger is in it, a little faster each level.
+  if (music.on && started && ALIVE.includes(p.state) && music.name !== 'theme' && apu.ctx) {
+    music.play('theme', Math.min(1.15, 1 + 0.015 * (level - 1)));
+  }
   if (p.blaze > 0) p.blaze--;
   if (p.invulnerable > 0) p.invulnerable--;
   const alive = ALIVE.includes(p.state);
@@ -1571,7 +1979,7 @@ function tick() {
     const gx = Math.round(b.x);
     if (gx < 0 || gx >= W) b.gone = true;
     else if (b.vy > 0 && b.y >= ground[gx]) {
-      if (b.c === MAGENTA) stain(gx, ground[gx], MAGENTA);
+      if (b.c === RED || b.c === DRED) stain(gx, ground[gx], DRED);
       b.gone = true;
     }
   }
@@ -1585,14 +1993,15 @@ function drawChute(x, top, opening) {
   for (let dx = -half; dx <= half; dx++) {
     const h = Math.round(Math.sqrt(Math.max(0, half * half - dx * dx)) * 0.7);
     for (let j = 0; j <= h; j++) {
-      const c = j === h ? WHITE : (Math.floor((dx + 20) / 3) % 2 ? MAGENTA : CYAN);
+      const c = j === h ? (Math.floor((dx + 20) / 3) % 2 ? DRED : GREY) : j === h - 1 ? (Math.floor((dx + 20) / 3) % 2 ? WHITE : RED)
+              : (Math.floor((dx + 20) / 3) % 2 ? RED : WHITE);
       plot(x + dx, base - j, c);
     }
   }
-  line(x - half, base, x - 3, top + 1, WHITE);
-  line(x + half, base, x + 3, top + 1, WHITE);
-  line(x - Math.round(half / 2), base, x - 1, top + 1, WHITE);
-  line(x + Math.round(half / 2), base, x + 1, top + 1, WHITE);
+  line(x - half, base, x - 3, top + 1, LGREY);
+  line(x + half, base, x + 3, top + 1, LGREY);
+  line(x - Math.round(half / 2), base, x - 1, top + 1, LGREY);
+  line(x + Math.round(half / 2), base, x + 1, top + 1, LGREY);
 }
 
 function drawTowerFire(f) {
@@ -1601,7 +2010,7 @@ function drawTowerFire(f) {
   for (let k = 0; k < n; k++) {
     const fx = f.x + Math.round((Math.random() * 2 - 1) * w);
     const len = 1 + Math.floor(Math.random() * h);
-    for (let j = 0; j < len; j++) plot(fx, f.y - j, j > len * 0.55 ? MAGENTA : WHITE);
+    for (let j = 0; j < len; j++) plot(fx, f.y - j, flame(j / len));
   }
   if (f.roof) for (let i = -Math.round(w); i <= Math.round(w); i++) plot(f.x + i, f.y, flicker());
 }
@@ -1613,41 +2022,52 @@ function drawTruck(tr) {
     const ex = b.x + (LADDER_TOP.x - b.x) * tr.ladder, ey = b.y + (LADDER_TOP.y - b.y) * tr.ladder;
     const len = Math.hypot(ex - b.x, ey - b.y) || 1;
     const nx = -(ey - b.y) / len * 1.5, ny = (ex - b.x) / len * 1.5;
-    line(b.x + nx, b.y + ny, ex + nx, ey + ny, WHITE);
-    line(b.x - nx, b.y - ny, ex - nx, ey - ny, WHITE);
+    line(b.x + nx, b.y + ny, ex + nx, ey + ny, LGREY);
+    line(b.x - nx, b.y - ny, ex - nx, ey - ny, LGREY);
     for (let d = 4; d < len; d += 5) {
       const px = b.x + (ex - b.x) * d / len, py = b.y + (ey - b.y) * d / len;
-      line(px + nx, py + ny, px - nx, py - ny, CYAN);
+      line(px + nx, py + ny, px - nx, py - ny, GREY);
     }
   }
-  rect(x - 15, g - 10, 18, 6, MAGENTA);                        // bed
-  line(x - 15, g - 11, x + 2, g - 11, WHITE);
-  rect(x + 3, g - 15, 12, 11, MAGENTA);                        // cab
+  rect(x - 15, g - 10, 18, 6, RED);                            // bed
+  line(x - 15, g - 11, x + 2, g - 11, LGREY);
+  line(x - 15, g - 7, x + 2, g - 7, WHITE);                    // stripe
+  rect(x - 13, g - 13, 3, 3, GREY);                            // ladder turntable
+  rect(x + 3, g - 15, 12, 11, RED);                            // cab
+  line(x + 3, g - 15, x + 14, g - 15, ORANGE);
   rect(x + 5, g - 14, 7, 4, CYAN);                             // windscreen
-  rect(x + 14, g - 8, 2, 3, WHITE);                            // headlight
+  plot(x + 6, g - 13, WHITE);
+  line(x + 3, g - 7, x + 14, g - 7, WHITE);
+  rect(x + 14, g - 9, 2, 2, PALEY);                            // headlight
+  rect(x + 13, g - 5, 3, 1, LGREY);                            // bumper
   const flash = tr.state !== 'leaving' && tr.t & 2;
-  rect(x + 5, g - 17, 3, 2, flash ? WHITE : MAGENTA);          // light bar
-  rect(x + 8, g - 17, 3, 2, flash ? MAGENTA : WHITE);
+  rect(x + 5, g - 17, 3, 2, flash ? RED : DRED);               // light bar
+  rect(x + 8, g - 17, 3, 2, flash ? BLUE : CYAN);
   for (const wx of [x - 10, x + 9]) {                          // wheels
-    rect(wx - 2, g - 4, 5, 4, WHITE);
-    plot(wx, g - 2, BLACK);
+    rect(wx - 2, g - 4, 5, 4, BLACK);
+    rect(wx - 1, g - 3, 3, 2, GREY);
+    plot(wx, g - 2, LGREY);
   }
 }
 
 function drawKnife(p) {
   const f = p.facing, k = 1 - p.slash / (p.stab === 'up' || p.stab === 'down' ? STAB_TICKS : SLASH_TICKS);
   if (p.stab === 'down') {                 // point down under the boots
-    line(p.x + 1, p.y - 3, p.x + 1, p.y + 7, WHITE);
+    line(p.x + 1, p.y - 3, p.x + 1, p.y - 1, BROWN);
+    line(p.x + 1, p.y, p.x + 1, p.y + 7, LGREY);
     plot(p.x + 1, p.y + 8, CYAN);
     for (let j = 0; j < 3; j++) { plot(p.x - 2, p.y + 2 + j * 2, CYAN); plot(p.x + 4, p.y + 2 + j * 2, CYAN); }
   } else if (p.stab === 'up') {            // point up over the hat
-    line(p.x + f, p.y - 13, p.x + f, p.y - 22, WHITE);
+    line(p.x + f, p.y - 13, p.x + f, p.y - 15, BROWN);
+    line(p.x + f, p.y - 16, p.x + f, p.y - 22, LGREY);
     plot(p.x + f, p.y - 23, CYAN);
     for (let j = 0; j < 3; j++) { plot(p.x + f - 3, p.y - 15 - j * 2, CYAN); plot(p.x + f + 3, p.y - 15 - j * 2, CYAN); }
   } else {                                 // a level sweep out to the side, with a streak behind it
     const y = p.stab === 'low' ? p.y - 3 : p.y - 8;
     const tip = 5 + Math.round(10 * Math.min(1, k * 1.6));
-    line(p.x + f * (tip - 6), y, p.x + f * tip, y, WHITE);
+    line(p.x + f * (tip - 6), y, p.x + f * (tip - 4), y, BROWN);
+    line(p.x + f * (tip - 3), y, p.x + f * tip, y, LGREY);
+    plot(p.x + f * tip, y, WHITE);
     for (let d = 3; d < tip - 6; d += 2) { plot(p.x + f * d, y - 1, CYAN); plot(p.x + f * (d + 1), y + 1, CYAN); }
   }
 }
@@ -1657,7 +2077,7 @@ function drawRing(g) {
   for (let i = 0; i < n; i++) {
     if (i % 4 === 3) continue;
     const a = Math.PI * 2 * i / n;
-    plot(g.x + Math.cos(a) * g.r, g.y + Math.sin(a) * g.r, (i + Math.floor(g.r)) % 2 ? MAGENTA : CYAN);
+    plot(g.x + Math.cos(a) * g.r, g.y + Math.sin(a) * g.r, (i + Math.floor(g.r)) % 2 ? PURPLE : PINK);
   }
 }
 
@@ -1676,29 +2096,30 @@ function drawAnimal(a) {
   }
   if (a.invulnerable > 0 && a.blaze <= 0 && a.t & 1) return;
   if (a.blaze > 0) {
-    sprite(rows, a.x, top, turns, flip, (i, j) => ((i + j + a.t) % 3 ? MAGENTA : WHITE));
+    sprite(rows, a.x, top, turns, flip, (i, j) => FIRE[(i + j + a.t) % 4]);
     for (let k = 0; k < 6; k++) {
       const fx = a.x + Math.round(Math.random() * 10 - 5), len = 3 + Math.floor(Math.random() * 6);
-      for (let j = 0; j < len; j++) plot(fx, top + 2 - j, j > len * 0.5 ? MAGENTA : WHITE);
+      for (let j = 0; j < len; j++) plot(fx, top + 2 - j, flame(j / len));
     }
   } else if (a.kind === 'sasquatch' && a.glow > 0) {
-    sprite(rows, a.x, top, turns, flip, (i, j) => (rows[j][i] === '2' ? WHITE : +rows[j][i]));
+    sprite(rows, a.x, top, turns, flip, (i, j, c) => (c === '2' ? (a.t & 1 ? WHITE : PINK) : COATS.sasquatch[c]));
     for (let k = 0; k < 8; k++) {
       const ang = Math.random() * Math.PI * 2;
-      plot(a.x + Math.cos(ang) * 7, top + 2 + Math.sin(ang) * 5, k % 2 ? CYAN : MAGENTA);
+      plot(a.x + Math.cos(ang) * 7, top + 2 + Math.sin(ang) * 5, k % 2 ? PINK : PURPLE);
     }
   } else {
-    sprite(rows, a.x, top, turns, flip);
+    const coat = COATS[a.kind];
+    sprite(rows, a.x, top, turns, flip, (i, j, c) => coat[c]);
   }
   const reach = a.facing;
   if (a.kind === 'moose' && a.state !== 'climb') {   // the antlers, on fire
     const hx = a.x + a.facing * 5;
     for (const side of [-1, 1]) {
       const bx = hx + side * 2;
-      line(hx, top + 1, bx + side * 2, top - 3, WHITE);
+      line(hx, top + 1, bx + side * 2, top - 3, TAN);
       for (let k = 0; k < 3; k++) {
         const fx = bx + side * k, len = 2 + Math.floor(Math.random() * (a.state === 'charge' || a.windup > 0 ? 7 : 4));
-        for (let j = 0; j < len; j++) plot(fx, top - 3 - j, j > len * 0.5 ? MAGENTA : WHITE);
+        for (let j = 0; j < len; j++) plot(fx, top - 3 - j, flame(j / len));
       }
     }
   }
@@ -1706,7 +2127,7 @@ function drawAnimal(a) {
   if (a.kind === 'snake' && a.windup > 0) {          // the rattle going
     const tx = a.x - reach * 5;
     plot(tx, a.y - 1 - (a.t & 1), WHITE);
-    plot(tx - reach, a.y - 2 + (a.t & 1), CYAN);
+    plot(tx - reach, a.y - 2 + (a.t & 1), TAN);
   }
   if (S.attack === 'swipe' || S.attack === 'bite') {
     const fx = a.x + a.facing * (rows[0].length / 2 + 1);
@@ -1714,7 +2135,7 @@ function drawAnimal(a) {
     if (a.windup > 0 && S.attack === 'swipe') for (let i = 0; i < 3; i++) line(fx + a.facing * i, top - tall, fx + a.facing * i, top, WHITE);
     if (a.swipe > 0) for (let i = 0; i < 3; i++) line(fx + a.facing * (1 + i * 2), top + i, fx + a.facing * (3 + i * 2), top + tall + 2 + i, WHITE);
   }
-  if (a.max > 1) for (let i = 0; i < a.hearts; i++) rect(a.x - a.max + i * 2, top - (a.kind === 'moose' ? 11 : 4), 1, 2, MAGENTA);
+  if (a.max > 1) for (let i = 0; i < a.hearts; i++) rect(a.x - a.max + i * 2, top - (a.kind === 'moose' ? 11 : 4), 1, 2, RED);
 }
 
 function drawPlayer() {
@@ -1735,11 +2156,11 @@ function drawPlayer() {
       for (let i = 0; i <= 12; i++) {
         const a = Math.PI * i / 12, r = 5 + p.age * (i % 2 ? 4 : 2.5);
         line(p.x + Math.cos(a) * r * 0.5, p.y - 1 - Math.sin(a) * r * 0.5,
-             p.x + Math.cos(a) * r, p.y - 1 - Math.sin(a) * r, [WHITE, MAGENTA, CYAN][(i + p.age) % 3]);
+             p.x + Math.cos(a) * r, p.y - 1 - Math.sin(a) * r, [WHITE, RED, DRED][(i + p.age) % 3]);
       }
     }
-    rect(p.x - 3, p.y - 1, 7, 1, MAGENTA);       // the hat lands on the puddle
-    rect(p.x - 1, p.y - 2, 3, 1, MAGENTA);
+    rect(p.x - 3, p.y - 1, 7, 1, DBROWN);        // the hat lands on the puddle
+    rect(p.x - 1, p.y - 2, 3, 1, BROWN);
     return;
   }
   if (p.invulnerable > 0 && p.blaze <= 0 && p.age & 1) return;   // blinking after a blaze
@@ -1753,10 +2174,14 @@ function drawPlayer() {
       : p.air ? 'jump'
       : p.walking ? (p.age & 2 ? 'walk' : 'stand')
       : teeter ? (p.age & 4 ? 'wave' : 'flail') : 'stand';
-    if (p.hasChute && !p.duck) rect(p.x - p.facing * 4 - (p.facing > 0 ? 1 : 0), top + 4, 2, 5, WHITE);  // the pack
+    if (p.hasChute && !p.duck) {                     // the pack
+      const px = p.x - p.facing * 4 - (p.facing > 0 ? 1 : 0);
+      rect(px, top + 4, 2, 5, RED);
+      plot(px, top + 4, WHITE);
+    }
     if (p.lift > 0) for (let k = 0; k < 6; k++) {      // held in the sasquatch's mind
       const ang = Math.random() * Math.PI * 2;
-      plot(p.x + Math.cos(ang) * 6, p.y - 6 + Math.sin(ang) * 8, k % 2 ? CYAN : MAGENTA);
+      plot(p.x + Math.cos(ang) * 6, p.y - 6 + Math.sin(ang) * 8, k % 2 ? CYAN : PURPLE);
     }
   } else if (p.state === 'falling') {
     const spin = Math.floor(p.age / 4) % 4;
@@ -1771,15 +2196,15 @@ function drawPlayer() {
 
   if (p.blaze > 0) {
     // Engulfed: a flaming silhouette with fire streaming off it.
-    sprite(SPRITES.flail, p.x, top, turns, flip, (i, j) => ((i + j + p.age) % 3 ? MAGENTA : WHITE));
+    sprite(SPRITES.flail, p.x, top, turns, flip, (i, j) => FIRE[(i + j + p.age) % 4]);
     for (let k = 0; k < 7; k++) {
       const fx = p.x + Math.round(Math.random() * 8 - 4), len = 3 + Math.floor(Math.random() * 7);
-      for (let j = 0; j < len; j++) plot(fx, top + 2 - j + Math.random() * 6, j > len * 0.5 ? MAGENTA : WHITE);
+      for (let j = 0; j < len; j++) plot(fx, top + 2 - j + Math.random() * 6, flame(j / len));
     }
   } else {
-    const rows = SPRITES[pose];
-    sprite(rows, p.x, p.y - rows.length, turns, flip);
-    if (pose === 'heel' && p.heel > 6) { plot(p.x - 2, p.y + 1, WHITE); plot(p.x + 2, p.y + 1, WHITE); plot(p.x, p.y + 2, WHITE); }
+    const rows = SPRITES[pose], colours = RANGER[pose];
+    sprite(rows, p.x, p.y - rows.length, turns, flip, (i, j) => colours[j][i]);
+    if (pose === 'heel' && p.heel > 6) { plot(p.x - 2, p.y + 1, YELLOW); plot(p.x + 2, p.y + 1, YELLOW); plot(p.x, p.y + 2, WHITE); }
     if (p.slash > 0) drawKnife(p);
   }
 }
@@ -1788,8 +2213,9 @@ function drawFireball(fb) {
   const x = Math.round(fb.x), y = Math.round(fb.y), r = fb.r, n = Math.ceil(r) + 1;
   for (let dy = -n; dy <= n; dy++) for (let dx = -n; dx <= n; dx++) {
     const d = dx * dx + dy * dy;
-    if (d <= r * r * 0.3) plot(x + dx, y + dy, WHITE);
-    else if (d <= r * r + 0.5) plot(x + dx, y + dy, fb.psy ? CYAN : MAGENTA);
+    if (d <= r * r * 0.15) plot(x + dx, y + dy, fb.psy ? WHITE : PALEY);
+    else if (d <= r * r * 0.45) plot(x + dx, y + dy, fb.psy ? PINK : YELLOW);
+    else if (d <= r * r + 0.5) plot(x + dx, y + dy, fb.psy ? PURPLE : ORANGE);
     else if (d <= (r + 1.2) * (r + 1.2) && Math.random() < 0.35) plot(x + dx, y + dy, flicker());
   }
 }
@@ -1799,7 +2225,7 @@ function drawHearts(x, y) {
   for (let k = 0; k < MAX_BURNS; k++) {
     const full = k < left;
     for (let j = 0; j < 5; j++) for (let i = 0; i < 5; i++) {
-      if (HEART[j] & (16 >> i) && (full || (i + j) % 2 === 0)) plot(x + k * 7 + i, y + 1 + j, full ? MAGENTA : CYAN);
+      if (HEART[j] & (16 >> i) && (full || (i + j) % 2 === 0)) plot(x + k * 7 + i, y + 1 + j, full ? (j === 1 && i === 1 ? PINK : RED) : GREY);
     }
   }
 }
@@ -1810,7 +2236,6 @@ function draw() {
   frame.set(scenery);
   for (const t of trees) if (!t.solid) drawTree(t);
   for (const t of trees) if (t.solid) drawTree(t);
-  for (let x = 0; x < W; x++) plot(x, ground[x], WHITE);
   for (const [key, c] of stains) {
     const [x, y] = key.split(',');
     plot(+x, +y, c);
@@ -1829,30 +2254,31 @@ function draw() {
   else text('TRUCK ' + clockText(Math.max(0, truckDue() - clock)), 8, row1, WHITE);
   drawHearts(74, row1);
   text('LEVEL ' + level + ' FALLS ' + falls, 8, row2, CYAN);
-  text('ABLAZE ' + Math.round(100 * lit / trees.length) + '%', 216, row1, MAGENTA);
+  text('ABLAZE ' + Math.round(100 * lit / trees.length) + '%', 216, row1, ORANGE);
   if (p.hasChute) text('CHUTE READY', 216, row2, p.age & 4 ? WHITE : CYAN);
   else text('CHUTE ' + Math.min(cleared, JUMPS_FOR_CHUTE) + '/' + JUMPS_FOR_CHUTE, 216, row2, CYAN);
-  for (let i = 0; i < MAP_W; i++) plot(MAP_X + i, mapPoint(0, ground[Math.floor(i * W / MAP_W)])[1], CYAN);
+  for (let i = 0; i < MAP_W; i++) plot(MAP_X + i, mapPoint(0, ground[Math.floor(i * W / MAP_W)])[1], GREEN);
   for (const t of trees) {
     const [tx, ty] = mapPoint(t.x, t.base - t.h);
-    const state = t.litAt === null ? CYAN : treeBurning(t) ? flicker() : null;
+    const state = t.litAt === null ? DGREEN : treeBurning(t) ? flicker() : null;
     if (state !== null) plot(tx, ty, state);
   }
-  if (truck) rect(...mapPoint(truck.x, GROUND_Y - 4), 2, 1, MAGENTA);
+  if (truck) rect(...mapPoint(truck.x, GROUND_Y - 4), 2, 1, RED);
   for (const a of animals) plot(...mapPoint(a.x, a.y - 4), SPECIES[a.kind].color);
-  for (const fb of fireballs) plot(...mapPoint(fb.x, fb.y), WHITE);
+  for (const fb of fireballs) plot(...mapPoint(fb.x, fb.y), YELLOW);
   const [mx, my] = mapPoint(p.x, p.y - 6);
-  rect(mx, my - 1, 2, 2, p.state === 'dead' ? MAGENTA : WHITE);
+  rect(mx, my - 1, 2, 2, p.state === 'dead' ? RED : WHITE);
 
   if (!started) {
     centered(isTouch ? '< > WALK  V DUCK  JUMP X2  KNIFE' : '< > WALK  V DUCK  SPACE JUMP X2', 66, WHITE);
     centered(isTouch ? 'IN THE AIR: ^ OR V TO STAB' : 'X KNIFE   IN THE AIR: ^ OR V STABS', 80, WHITE);
     centered('JUMP 3 FIREBALLS FOR A CHUTE', 96, CYAN);
     centered('SURVIVE TILL THE TRUCK COMES', 110, CYAN);
+    centered(isTouch ? 'TAP THE NOTE FOR MUSIC ON/OFF' : 'M MUSIC ON/OFF', 124, YELLOW);
   } else if (p.state === 'dead' && p.age > RESTART_DELAY) {
     centered(isTouch ? 'TAP JUMP' : 'PRESS SPACE', 92, WHITE);
   } else if (p.state === 'falling' && p.hasChute && p.age > 2) {
-    centered(isTouch ? 'PULL! TAP CHUTE' : 'PULL! PRESS P', 92, p.age & 2 ? WHITE : MAGENTA);
+    centered(isTouch ? 'PULL! TAP CHUTE' : 'PULL! PRESS P', 92, p.age & 2 ? WHITE : RED);
   } else if (banner) {
     centered(banner.text, 92, banner.c);
   }
@@ -1861,7 +2287,7 @@ function draw() {
     chuteShown = p.hasChute;
     chuteBtn.classList.toggle('off', !p.hasChute);
   }
-  for (let i = 0; i < frame.length; i++) pixels[i] = CGA[frame[i]];
+  for (let i = 0; i < frame.length; i++) pixels[i] = PALETTE[frame[i]];
   ctx.putImageData(image, 0, 0);
 }
 
