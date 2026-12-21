@@ -170,6 +170,7 @@ const MAX_TOWER_FIRES = 40;
 let FIREBALL_IGNITES = 0.2;            // chance a fireball that lands on the tower starts a fire there
 
 const SLASH_TICKS = 6, SLASH_COOLDOWN = 9, SLASH_REACH = 15, STAB_TICKS = 7, POGO_SPEED = 3.4;
+const LAND_TICKS = 3;                  // the crouch after a landing, for the look of it
 const EAGLE_HEARTS = 3, EAGLE_DIVE = 3.2, EAGLE_HIT = 4;
 const LEAP_GRAVITY = 0.3;
 const LIFT_TICKS = 26, LIFT_DRIFT = 1.3;   // the sasquatch's telekinesis
@@ -270,120 +271,216 @@ const clockText = ticks => {
 const HEART = [10, 31, 31, 14, 4];
 
 // ---------------------------------------------------------------- sprites
-const HEAD = ['..222..', '2222222', '..333..', '..333..'];
-const SPRITES = {
-  stand: [...HEAD, '.11111.', '3.111.3', '3.111.3', '..111..', '..2.2..', '..2.2..', '..2.2..', '.22.22.'],
-  walk:  [...HEAD, '.11111.', '.31113.', '..111..', '..111..', '..222..', '.22.2..', '.2...2.', '22...22'],
-  jump:  [...HEAD, '3.111.3', '.11111.', '..111..', '..111..', '..2.2..', '.22.22.', '.......', '.......'],
-  // knees out, heels clicked together underneath
-  heel:  ['3.222.3', '3222223', '.13331.', '.13331.', '..111..', '..111..', '..111..', '.21112.', '2.....2', '.2...2.', '..2.2..', '...3...'],
-  flail: [...HEAD, '3.111.3', '.11111.', '..111..', '..111..', '..2.2..', '.2...2.', '.2...2.', '2.....2'],
-  wave:  ['3.222.3', '3222223', '.13331.', '.13331.', '..111..', '..111..', '..111..', '..111..', '..2.2..', '..2.2..', '.2...2.', '2.....2'],
-  hang:  ['3.222.3', '3222223', '3.333.3', '3.333.3', '.11111.', '..111..', '..111..', '..111..', '..2.2..', '..2.2..', '..2.2..', '.22.22.'],
-  slash: [...HEAD, '.111133', '3.111..', '..111..', '..111..', '..2.2..', '..2.2..', '..2.2..', '.22.22.'],
-  stabUp:   ['....3..', '..2223.', '2222223', '..333..', '..333..', '.11111.', '3.111..', '..111..', '..111..', '..2.2..', '.22.22.', '.......'],
-  stabDown: [...HEAD, '.11111.', '3.111..', '..1113.', '..111..', '..2.23.', '.22.22.', '.......', '.......'],
-  sit:   [...HEAD, '.111113', '3.111..', '..111..', '..22222', '.....2.', '.....2.', '....22.'],
-  duck:      ['..222..', '2222222', '..333..', '.11111.', '3.111.3', '.22122.', '22...22'],
-  duckSlash: ['..222..', '2222222', '..333..', '.11111.', '3.11133', '.22122.', '22...22']
-};
-// The ranger's art is drawn in four colours (2 hat and trousers, 3 skin, 1
-// shirt); this works out which part of the body each pixel is and colours it:
-// a brown campaign hat with a dark brim, khaki shirt and belt, green trousers, black boots.
-function rangerColours(source) {
-  const rows = [...source];
-  const shirtStart = rows.findIndex(r => r.includes('1'));
-  let lastLeg = -1, lastHat = -1;
-  rows.forEach((r, j) => {
-    if (j > shirtStart && r.includes('2')) lastLeg = j;
-    if (j < shirtStart && r.includes('2')) lastHat = j;
-  });
-  // The face is the first all-skin row under the hat. The eye sits one in
-  // from the front, and a nose sticks out ahead of it, so it reads as a profile.
-  const faceRow = rows.findIndex((r, j) => j > lastHat && j < shirtStart && /^[.3]+$/.test(r) && r.includes('3'));
-  let eyeAt = -1;
-  if (faceRow >= 0) {
-    const front = rows[faceRow].lastIndexOf('3');
-    eyeAt = front - 1;
-    if (front + 1 < rows[faceRow].length && rows[faceRow][front + 1] === '.') {
-      rows[faceRow] = rows[faceRow].slice(0, front + 1) + '3' + rows[faceRow].slice(front + 2);
-    }
-  }
-  const colours = rows.map((r, j) => r.split('').map((c, i) => {
-    if (c === '.') return -1;
-    if (c === '2') {
-      if (j < shirtStart) return (r.match(/2/g) || []).length >= 5 ? DBROWN : BROWN;
-      return j === lastLeg ? BLACK : j === lastLeg - 1 ? DGREEN : GREEN;
-    }
-    if (c === '3') return j === faceRow && i === eyeAt ? BLACK : SKIN;
-    if (c === '1') return j === shirtStart + 3 ? DBROWN : j === shirtStart + 1 && i === 4 ? YELLOW : TAN;
-    return +c;
+// 16-bit sprites after Another World: flat-shaded shapes with no outline, lit
+// along the top and in shadow underneath and behind, as if each body were a
+// few polygons filled in two or three tones.
+//
+// A frame is rows of characters, one per pixel ('.' is clear). Each creature
+// has an ink: the colour for each character. An ink entry that's a
+// [lit, mid, dark] triple is shaded by where the pixel sits: lit with nothing
+// above it, dark with nothing below or behind it, mid otherwise. Single
+// colours are used as they are, for hand-placed highlights, shadows and eyes.
+// All art faces right; sprite() flips it.
+const toneSlots = {};
+function tone(hex) {                     // a palette slot for any colour, added the first time it's asked for
+  hex = hex.toUpperCase();
+  if (toneSlots[hex] !== undefined) return toneSlots[hex];
+  const named = COLOUR_NAMES.findIndex(n => NES_COLOURS[n].toUpperCase() === hex);
+  if (named >= 0) return (toneSlots[hex] = named);
+  const v = parseInt(hex, 16);
+  PALETTE.push((0xFF000000 | ((v & 0xFF) << 16) | (v & 0xFF00) | (v >> 16)) >>> 0);
+  return (toneSlots[hex] = PALETTE.length - 1);
+}
+function paint(rows, ink) {
+  const at = (i, j) => (rows[j] && rows[j][i]) || '.';
+  const colours = rows.map((r, j) => [...r].map((ch, i) => {
+    if (ch === '.') return -1;
+    const c = ink[ch];
+    if (c === undefined) throw new Error('no ink for "' + ch + '"');
+    if (!Array.isArray(c)) return c;
+    if (at(i, j - 1) === '.') return c[0];
+    if (at(i, j + 1) === '.' || at(i - 1, j) === '.') return c[2];
+    return c[1];
   }));
   return { rows, colours };
 }
-const RANGER = {};
-for (const pose in SPRITES) RANGER[pose] = rangerColours(SPRITES[pose]);
+// A creature's frames, padded to one width so they line up with each other.
+function artSet(ink, frames) {
+  const w = Math.max(...Object.values(frames).flat().map(r => r.length));
+  const out = {};
+  for (const k in frames) out[k] = paint(frames[k].map(r => r.padEnd(w, '.')), ink);
+  return out;
+}
+// Fur, hide or feathers: f is shaded automatically; F, g and d force the lit,
+// mid and dark tones for limbs and edges the automatic shading gets wrong.
+const coat = (lit, mid, dark, extra) => ({ f: [lit, mid, dark].map(tone), F: tone(lit), g: tone(mid), d: tone(dark), ...extra });
 
-// The animals, all facing right. 0 is a black fill (so they stand out against
-// the trees), 3 a white outline, 2 magenta, 1 cyan. Rows are padded out to the
-// widest, so a sprite can be written without counting dots.
-const padRows = rows => { const w = Math.max(...rows.map(r => r.length)); return rows.map(r => r.padEnd(w, '.')); };
-const ART = {
-  bear: {
-    walk1: ['.........3.3.', '.33333333000.', '3000000000203', '3000000000003', '3000000000333', '.3000000003..', '.30.30..30.3.', '.33.33..33.33'],
-    walk2: ['.........3.3.', '.33333333000.', '3000000000203', '3000000000003', '3000000000333', '.3000000003..', '..30.30.30.3.', '..33.33.33.33'],
-    climb1: ['.3.....3.', '.3333333.', '300000003', '330000033', '300000003', '300000003', '.3000003.', '.3000003.', '330000033', '3.3...3.3', '33.....33'],
-    climb2: ['.3.....3.', '.3333333.', '330000033', '300000003', '300000003', '300000003', '.3000003.', '.3000003.', '330000033', '33.....33', '3.3...3.3']
-  },
-  wolverine: {                         // low and broad, with the pale stripe down its side
-    walk1: ['..3333333.3.', '.31111111300', '300000000020', '300000000033', '.300000003', '.33.3..3.33'],
-    walk2: ['..3333333.3.', '.31111111300', '300000000020', '300000000033', '.300000003', '..33.33.33']
-  },
-  wolf: {                              // grey (cyan), long-legged, tail out behind
-    walk1: ['..........3.3', '.........3113', '3..33333331121', '.33111111111113', '..31111111133', '..3111111113', '..3.3....3.3', '..3.3....3.3'],
-    walk2: ['..........3.3', '.........3113', '3..33333331121', '.33111111111113', '..31111111133', '..3111111113', '...3.3..3.3', '..3...3.3...3'],
-    attack: ['..........3.3', '3........3113', '.33333333311121', '..311111111113', '..3111111113', '.3..........3', '3............3']
-  },
-  snake: {                             // diamondback: white and magenta, rattle at the tail
-    walk1: ['..3...3.33', '.2.2.2.332', '3...3.....'],
-    walk2: ['.3...3..33', '2.2.2.2.32', '...3...3..'],
-    attack: ['.......33', '.......3.2', '......3', '.2.2.23', '3.3.3']
-  },
-  marmot: {                            // a fat little rodent, foaming at the mouth
-    walk1: ['..33333', '.3000023', '30000003', '30000033', '.33..33'],
-    walk2: ['..33333', '.3000023', '30000003', '30000033', '..33.33']
-  },
-  moose: {                             // hump, drooping snout, long legs; the antlers are drawn as fire
-    walk1: ['.....333', '.3333000333', '3000000000033', '30000000000003', '300000000000233', '300000000003003', '.3000000003..33', '.3.3....3.3', '.3.3....3.3', '.3.3....3.3', '33.33..33.33'],
-    walk2: ['.....333', '.3333000333', '3000000000033', '30000000000003', '300000000000233', '300000000003003', '.3000000003..33', '..3.3..3.3', '..3.3..3.3', '.3..3.3...3', '33..33...33']
-  },
-  lion: {                              // tawny (magenta), long tail
-    walk1: ['...........33', '3.........3223', '.3333333333203', '..322222222223', '..32222222223', '..3.3.....3.3', '..3.3.....3.3'],
-    walk2: ['...........33', '3.........3223', '.3333333333203', '..322222222223', '..32222222223', '...3.3...3.3', '..3...3.3...3'],
-    attack: ['3', '.3.........33', '..333333333223', '..322222222203', '.3222222222223', '3............3']
-  },
-  sasquatch: {                         // huge, upright, shaggy; glowing eyes when its mind is at work
-    walk1: ['...333', '..30003', '..32123', '..31113', '.3300033', '300000003', '300000003', '3.30003.3', '3.30003.3', '3.30003.3', '33.000.33', '..30003', '..30003', '..30.03', '..30.03', '..30.03', '..30.03', '.330.033', '.33...33'],
-    walk2: ['...333', '..30003', '..32123', '..31113', '.3300033', '300000003', '300000003', '3.30003.3', '3.30003.3', '3.30003.3', '33.000.33', '..30003', '..30003', '..30.03', '..30.03', '..30.03', '.30..03', '330..033', '33....33'],
-    attack: ['3..333..3', '3.30003.3', '3.32123.3', '.331113', '..30003', '..30003', '..30003', '..30003', '..30003', '..30003', '...000', '..30003', '..30003', '..30.03', '..30.03', '..30.03', '..30.03', '.330.033', '.33...33']
-  },
-  eagle: {
-    up:   ['3.......3', '.3.....3.', '..33333..', '...323...', '....3....'],
-    down: ['.........', '..33333..', '.3.323.3.', '3...3...3', '.........']
-  }
+// The ranger: campaign hat, khaki shirt with a badge, green trousers, boots.
+// Upper case is the lit side of each colour, lower case the shadow. A, a and n
+// are the arms and hands (so the sasquatch knows what to tear off).
+const RANGER_INK = {
+  H: tone('A88052'), h: BROWN, d: DBROWN,
+  S: tone('E2AA86'), s: tone('A0684C'), e: BLACK,
+  K: tone('A09060'), k: tone('5E5434'), y: YELLOW, l: DBROWN,
+  A: tone('A09060'), a: tone('5E5434'), n: tone('E2AA86'),
+  P: LGREEN, p: GREEN, q: DGREEN, b: tone('1E1A18')
 };
-for (const kind in ART) for (const k in ART[kind]) ART[kind][k] = padRows(ART[kind][k]);
-// Each species' colours for the art's four digits: 0 fill, 1 and 2 markings, 3 outline.
-const COATS = {
-  bear:      { 0: DBROWN, 1: BROWN, 2: WHITE, 3: BROWN },
-  wolverine: { 0: DBROWN, 1: TAN, 2: WHITE, 3: BROWN },
-  wolf:      { 0: BLACK, 1: LGREY, 2: YELLOW, 3: GREY },
-  snake:     { 0: BLACK, 1: TAN, 2: BROWN, 3: TAN },
-  marmot:    { 0: BROWN, 1: TAN, 2: RED, 3: TAN },
-  moose:     { 0: DBROWN, 1: BROWN, 2: WHITE, 3: BROWN },
-  lion:      { 0: BLACK, 1: TAN, 2: TAN, 3: BROWN },
-  sasquatch: { 0: BRICK, 1: TAN, 2: RED, 3: RUST },
-  eagle:     { 0: BLACK, 1: TAN, 2: WHITE, 3: BROWN }
+const ARMS = 'Aan';
+const R_HEAD = ['..HHH..', '.dhhhhH', '..sSeS.', '..sSS..'];
+const R_CARRY = ['..kKKA.', '..kyKA.', '..kKKn.', '..lll..'];          // shotgun at the hip
+const R_SWING = ['..kKKA.', '.akyKA.', '.akKKn.', '..lll..'];          // the far arm swinging back
+const RANGER = artSet(RANGER_INK, {
+  stand: [...R_HEAD, ...R_CARRY, '..qPP..', '..q.P..', '..q.P..', '..b.bb.'],
+  // a four-step walk: stride, pass, stride on the other foot, pass
+  walk1: [...R_HEAD, ...R_CARRY, '..qPP..', '.q...P.', '.q...P.', 'bb...bb'],
+  walk2: [...R_HEAD, ...R_CARRY, '..qPP..', '.qq.P..', '.b..P..', '....bb.'],
+  walk3: [...R_HEAD, ...R_SWING, '..PPq..', '.P...q.', '.P...q.', 'bb...bb'],
+  walk4: [...R_HEAD, ...R_CARRY, '..PPq..', '.PP.q..', '.b..q..', '....bb.'],
+  jump:  [...R_HEAD, '..kKKA.', '.akyKA.', 'a.kKKn.', '..lll..', '..qPPP.', '.qq..P.', 'bb...bb', '.......'],
+  drop:  [...R_HEAD, 'a.kKKA.', '.akyKA.', '..kKKn.', '..lll..', '..qPP..', '.q..P..', '.q...P.', '.b...bb'],
+  land:  [...R_HEAD, '..kKKA.', '.akyKn.', '..lll..', '.qqPPP.', 'q....P.', 'bb...bb'],
+  // knees out, heels clicked together underneath
+  heel:  [...R_HEAD, '.akKKA.', 'a.kyKA.', '..kKKn.', '..lll..', '..qPP..', 'q.....P', '.q...P.', '..bbb..'],
+  flail: ['..HHH..', '.dhhhhH', '..sSeS.', 'a.sSS.n', '.akKKA.', '..kyK..', '..kKK..', '..lll..', '..qPP..', '..q.P..', '..q.P..', '..b.bb.'],
+  wave:  ['a.HHH.n', 'adhhhhA', '..sSeSA', '..sSS..', '..kKK..', '..kyK..', '..kKK..', '..lll..', '..qPP..', '..q.P..', '.q...P.', 'bb...bb'],
+  hang:  ['.n...n.', '.aHHHA.', '.dhhhhH', '..sSeS.', '..sSS..', '..kKK..', '..kyK..', '..kKK..', '..lll..', '..qPP..', '..q.P..', '..b.b..'],
+  // on the ladder, seen from behind, hand over hand
+  climb1: ['.n.....', '.aHHH..', '.dhhhd.', '.asss..', '.akkkA.', '..kkkA.', '..kkKn.', '..lll..', '..q.P..', '..q.P..', '..q.b..', '..b....'],
+  climb2: ['.....n.', '..HHHA.', '.dhhhd.', '..sssA.', '.akkkA.', '.akkk..', '.nkkk..', '..lll..', '..q.P..', '..q.P..', '..b.P..', '....b..'],
+  // the shotgun: shouldered, kicked back by the shot, then the pump racked
+  aim:   [...R_HEAD, '..kKAAn', '..kyKa.', '..kKK..', '..lll..', '..qPP..', '.q...P.', '.q...P.', 'bb...bb'],
+  fire:  ['.HHH...', 'dhhhhH.', '.sSeS..', '.sSS...', '.kKAAn.', '.kyKa..', '.kKK...', '..lll..', '..qPP..', '.q...P.', '.q...P.', 'bb...bb'],
+  pump:  [...R_HEAD, '..kKKA.', '..kyKAA', '..kKK..', '..lll..', '..qPP..', '..q.P..', '..q.P..', '..b.bb.'],
+  stabUp:   ['....n..', '..HHA..', '.dhhAhH', '..sSA..', '..sSA..', '..kKA..', '..kyK..', '..lll..', '..qPP..', '.q..P..', '.q...P.', 'bb...bb'],
+  stabDown: [...R_HEAD, '..kKKA.', '..kyKA.', '..kKKA.', '..lllA.', '..qPPn.', '.qq.P..', '.b..bb.', '.......'],
+  sit:   ['..HHH..', '.dhhhhH', '..sSeS.', '..sSS.n', '..kKAA.', '..kyK..', '..kKK..', '..qPPPP', '.....qP', '.....qP', '....bbb'],
+  duck:      ['..HHH..', '.dhhhhH', '..sSeS.', '.kkKKA.', '.kKKKn.', '.qqPPP.', 'bbb..bb'],
+  duckSlash: ['.HHH...', 'dhhhhH.', '.sSeS..', '.kkKK..', '.kKAAn.', '.qqPPP.', 'bbb..bb']
+});
+
+// The animals. Each has a four-step walk (walk1-4) and its attack: a wind-up
+// you can see coming and the blow itself (strike), or for the leapers a
+// stretched-out leap, for the moose a two-step charge. Climbers have climb1-2,
+// and the sasquatch hefts what it throws overhead.
+const LEGS = (...rows) => rows;
+const BEAR_BODY = ['.....ffff.....', '..fffffffff.f.', '.ffffffffffef.', '.fffffffffffmn', '.ffffffffffm..', '..fffffffff...'];
+const WOLVERINE_BODY = ['..fffffff.f.', '.fssssssffef', 'fffffffffffn', '.ffffffffff.'];
+const WOLF_BODY = ['..........f.f..', '..........ffe..', '..ffffffffffffn', 'fffffffffffff..', '...fffffffff...'];
+const LION_BODY = ['...........ff.', 't.........ffef', '.ffffffffffffn', '..fffffffffff.', '..ffffffffff..'];
+const MARMOT_BODY = ['...fff..', '.ffffffe', 'fffffffn', '.ffffff.'];
+const MOOSE_BODY = ['.....fff.......', '..ffffffff.....', '.ffffffffff.ff.', 'fffffffffffffe.', 'ffffffffffffffm', 'fffffffffff.fmm', '.fffffffffd..m.'];
+const MOOSE_LOW = ['.....fff.......', '..ffffffff.....', '.fffffffffff...', 'fffffffffffff..', 'fffffffffffffe.', 'ffffffffffffffm', '.fffffffffd.mm.'];
+// The rattler's slither: a wave running back along a ten-pixel body, two
+// pixels thick, the head held level and the tongue flicking.
+function slither(phase) {
+  const rows = [0, 1, 2, 3].map(() => [...'.............']);
+  for (let x = 0; x < 10; x++) {
+    const y = x > 7 ? 1 : 1 + Math.round(Math.sin((x + phase * 2) * Math.PI / 4));
+    rows[y][x] = x === 0 ? 'r' : x % 3 === 1 ? 'x' : 'f';
+    if (x > 0) rows[y + 1][x] = 'f';
+  }
+  rows[1][10] = rows[1][11] = rows[2][10] = rows[2][11] = 'f';
+  rows[1][12] = 'f';
+  if (phase % 2) rows[2][12] = 't';
+  return rows.map(r => r.join(''));
+}
+const SAS_HEAD = ['....fff....', '...fffme...', '...ffmmm...', '...fffm....', '..ffffff...', '.ffffffff..'];
+const SAS_ARMS_BACK = ['.gffffffdd.', '.gffffff.d.', '.gffffff.d.', 'g.ffffff.d.', 'g.ffffff..d', 'gg.ffff..dd', '...ffff....'];
+const SAS_ARMS_FORE = ['.dffffffgg.', '.dffffff.g.', '.dffffff.g.', 'd.ffffff.g.', 'd.ffffff..g', 'dd.ffff..gg', '...ffff....'];
+const SAS_LEGS = [
+  ['..dd..gg...', '..d....g...', '.d.....g...', '.d......g..', 'dd......gg.'],
+  ['...dgg.....', '...dg......', '...dg......', '...dg......', '...ddgg....'],
+  ['..gg..dd...', '..g....d...', '.g.....d...', '.g......d..', 'gg......dd.'],
+  ['...gdd.....', '...gd......', '...gd......', '...gd......', '...ggdd....']
+];
+const ART = {
+  bear: artSet(coat('8A6444', '5A3E2A', '2C1E14', { e: PALEY, m: TAN, n: BLACK, c: PALEY }), {
+    walk1: [...BEAR_BODY, '..dg....dg....', '.d..g..d..g...'],
+    walk2: [...BEAR_BODY, '..gd....gd....', '..gd....gd....'],
+    walk3: [...BEAR_BODY, '..gd....gd....', '.g..d..g..d...'],
+    walk4: [...BEAR_BODY, '..dg....dg....', '..d.....d.....'],
+    // up on its hind legs, a paw raised to swing
+    windup: ['........cc....', '.....f.ff.....', '....ffff......', '....fffef.....', '....ffffffmn..', '...ffffffm....', '..ffffffff....', '..fffffffgc...', '..fffffff.....', '..ffffff......', '..dg.gg.......', '.dd..ggg......'],
+    strike: [...BEAR_BODY, '..dg....dgggc.', '.d...g..d...c.'],
+    climb1: ['c...f.f..', 'f...fff..', 'ff..fff..', '.fffffff.', '.fffffffg', '.ffffffgc', '.fffffff.', '..fffff..', '..gg.dd..', '..g...d..', '.cc...dd.'],
+    climb2: ['..f.f...c', '..fff...f', '..fff..ff', '.fffffff.', 'dfffffff.', 'cdffffff.', '.fffffff.', '..fffff..', '..gg.dd..', '..g...d..', '.gg...cc.']
+  }),
+  wolverine: artSet(coat('6E4C32', '3E2A1E', '1E140E', { s: tone('B08A5A'), e: PALEY, n: BLACK, c: PALEY }), {
+    walk1: [...WOLVERINE_BODY, '.dg....dg...', 'd..g..d..g..'],
+    walk2: [...WOLVERINE_BODY, '.gd....gd...', '.gd....gd...'],
+    walk3: [...WOLVERINE_BODY, '.gd....gd...', 'g..d..g..d..'],
+    walk4: [...WOLVERINE_BODY, '.dg....dg...', '.d.....d....'],
+    windup: ['....ffff.f..', '..ffssssfef.', '.ffffffffffn', 'fffffffffgc.', '.ffffff.....', '.gd..dg.....'],
+    strike: ['..ffffffff.f', '.fssssssssef', 'fffffffffffn', '.ffffffffgcc', '.dg.....d...', 'd..g........']
+  }),
+  wolf: artSet(coat('B4BCC4', '7A828C', '3A424C', { e: YELLOW, n: BLACK, c: WHITE }), {
+    walk1: [...WOLF_BODY, '...dg.....dg...', '..d..g...d..g..', '.d....g.d....g.'],
+    walk2: [...WOLF_BODY, '...gd.....gd...', '...gd.....gd...', '...gd.....gd...'],
+    walk3: [...WOLF_BODY, '...gd.....gd...', '..g..d...g..d..', '.g....d.g....d.'],
+    walk4: [...WOLF_BODY, '...dg.....dg...', '...d.g....d.g..', '...d......d....'],
+    // crouched, hackles up, teeth bared
+    windup: ['..........f.f..', '..........ffe..', '..ffffffffffffn', 'fffffffffffffc.', '...fffffffff...', '..dgg....dgg...', '.d..g...d..g...'],
+    leap: ['...........f.f.', '..........fffe.', 'f..fffffffffffn', '.fffffffffffc..', 'gd..........dg.', 'd............gd']
+  }),
+  snake: artSet(coat('C8A878', '8A7048', '4A3A24', { x: tone('2E2418'), r: PALEY, t: RED }), {
+    // a diamondback, slithering: the wave runs back along it
+    walk1: slither(0), walk2: slither(1), walk3: slither(2), walk4: slither(3),
+    // coiled with the rattle going, then the strike
+    windup: ['.....fff....', '.....fft....', '....ff......', '....ff......', '.fxffxff....', 'rfffffff....'],
+    strike: ['.........fff', '......fffff.', '...xfffxf..t', 'rffffff.....'],
+    climb1: ['.F.', '.f.', 'f..', 'x..', '.f.', '..f', '..x', '.f.', 'f..', 'r..'],
+    climb2: ['.F.', '.f.', '..f', '..x', '.f.', 'f..', 'x..', '.f.', '..f', '..r']
+  }),
+  marmot: artSet(coat('B88E5E', '7A5A3A', '3E2C1C', { e: RED, n: BLACK, c: WHITE }), {
+    walk1: [...MARMOT_BODY, '.gd..gd.'],
+    walk2: [...MARMOT_BODY, '..g...g.'],
+    walk3: [...MARMOT_BODY, '.dg..dg.'],
+    walk4: [...MARMOT_BODY, '.g...g..'],
+    // sat up on its haunches, teeth out, then the bite
+    windup: ['...ff...', '...ffe..', '...fffn.', '..fffgc.', '..ffff..', '..ffff..', '.ddgg...'],
+    strike: ['....ffff..', '..ffffffe.', '.fffffffnc', 'fffffffc..', 'd.g...g...'],
+    leap: ['...ffff..', '.ffffffe.', 'ffffffffn', 'd.fffff..', 'd.....g..']
+  }),
+  moose: artSet(coat('5E4230', '3A281C', '1A120C', { m: BROWN, h: BLACK, e: TAN }), {
+    walk1: [...MOOSE_BODY, '.dg.....dg.....', '.d.g....d.g....', 'd...g..d...g...', 'h...h..h...h...'],
+    walk2: [...MOOSE_BODY, '.gd.....gd.....', '.gd.....gd.....', '.gd.....gd.....', '.hh.....hh.....'],
+    walk3: [...MOOSE_BODY, '.gd.....gd.....', '.g.d....g.d....', 'g...d..g...d...', 'h...h..h...h...'],
+    walk4: [...MOOSE_BODY, '.dg.....dg.....', '.d.g....d.g....', '.d......d......', '.h......h......'],
+    // head down, pawing the ground; then the gallop
+    windup: [...MOOSE_LOW, '.gd.....d.g....', '.gd.....d..g...', '.gd.....d......', '.hh.....h......'],
+    charge1: [...MOOSE_LOW, '.dg.....dg.....', 'd..g...d...g...', 'd...g.d......g.', 'h....hh.......h'],
+    charge2: [...MOOSE_LOW, '..gd...gd......', '...gd.gd.......', '...h..h........', '...............']
+  }),
+  lion: artSet(coat('E0BC84', 'B8915C', '6E5434', { e: tone('2A2010'), n: tone('5A3020'), t: DBROWN, c: WHITE }), {
+    walk1: [...LION_BODY, '..dg......dg..', '.d..g....d..g.'],
+    walk2: [...LION_BODY, '..gd......gd..', '..gd......gd..'],
+    walk3: [...LION_BODY, '..gd......gd..', '.g..d....g..d.'],
+    walk4: [...LION_BODY, '..dg......dg..', '..d.......d...'],
+    // flattened, haunches up, about to spring; then the pounce
+    windup: ['t..fff........', '.ffffffff..ff.', '..ffffffffffef', '..fffffffffffn', '.dg.......gd..', 'dd.g.....g.dd.'],
+    leap: ['...........ff.', 't.........ffef', '.ffffffffffffn', '..fffffffffffc', 'dg.........gc.', 'd...........c.']
+  }),
+  sasquatch: artSet(coat('9A4A2C', '5E2C1C', '2E1610', { m: tone('8A6450'), e: RED, c: PALEY }), {
+    walk1: [...SAS_HEAD, ...SAS_ARMS_BACK, ...SAS_LEGS[0]],
+    walk2: [...SAS_HEAD, ...SAS_ARMS_BACK, ...SAS_LEGS[1]],
+    walk3: [...SAS_HEAD, ...SAS_ARMS_FORE, ...SAS_LEGS[2]],
+    walk4: [...SAS_HEAD, ...SAS_ARMS_FORE, ...SAS_LEGS[3]],
+    // arms flung wide, roaring; then both hands out to grab
+    windup: ['dd.......gg', '.d..fff..g.', '.d.fffme.g.', '..dffmcmg..', '..dfffmg...', '..dffffff..', '..fffffff..', '..ffffff...', '..ffffff...', '..ffffff...', '..ffffff...', '...ffff....', '...ffff....', ...SAS_LEGS[0]],
+    strike: [...SAS_HEAD.slice(0, 4), '..ffffffggg', '.ffffffgggc', '.ffffffdddc', '.ffffffff..', '..ffffff...', '..ffffff...', '..ffffff...', '..ffffff...', '...ffff....', ...SAS_LEGS[1]],
+    heft: ['..g....d...', '..g.fffd...', '..gfffmed..', '..gffmmmd..', '..ffffmff..', '.ffffffff..', '.fffffff...', '..ffffff...', '..ffffff...', '..ffffff...', '..ffffff...', '...ffff....', '...ffff....', ...SAS_LEGS[1]],
+    // up the ladder, seen from behind
+    climb1: ['.g.........', '.g..fff....', '.gffffff...', '.fffffffd..', '.ffffffffd.', '.ffffffff..', '..ffffffd..', '..ffffff.d.', '..ffffff.dd', '..ffffff...', '...ffff....', '...ffff....', '..gg..dd...', '..g....d...', '..g....d...', '..g.....d..', '.gg.....dd.'],
+    climb2: ['.........d.', '....fff..d.', '...ffffffd.', '..gffffffd.', '.gffffffff.', '..ffffffff.', '..gffffff..', '.g.ffffff..', 'gg.ffffff..', '...ffffff..', '....ffff...', '....ffff...', '...gg..dd..', '....g...d..', '....g...d..', '...g....d..', '..gg....dd.']
+  }),
+  eagle: artSet({ b: ['8A6444', '4A3020', '24180E'].map(tone), F: tone('8A6444'), d: tone('24180E'), w: WHITE, y: YELLOW }, {
+    // a bald eagle, side on: wings beating, the dive with talons out
+    up:   ['..dF.....', '...bF....', 'wbbbbbwwy', '...y.....', '.........'],
+    mid:  ['.........', '.........', 'wbbFFbwwy', '..dd.y...', '.........'],
+    down: ['.........', '.........', 'wbbbbbwwy', '...bd.y..', '....dd...'],
+    dive: ['w........', 'bbF......', '.bbbbd...', '...bbbww.', '.....y.wy'],
+    grab: ['.F.......', '..bF.....', 'wbbbbbww.', '...bbbwy.', '....yy...']
+  })
 };
 function sprite(rows, cx, top, turns, flip, recolor) {
   // turns: quarter rotations about the middle of the sprite
@@ -1225,7 +1322,7 @@ function respawn() {
   player = { state: 'roof', x: TOWER_X, y: ROOF_Y, vx: 0, vy: 0, kx: 0, air: false, jumps: 0, heel: 0,
              blaze: 0, invulnerable: 0, burns: 0, hasChute: true, chuteArmed: false, exploded: false, beenDown: false,
              facing: 1, walking: false, age: 0, ladderT: 0, slash: 0, slashCooldown: 0, slashHit: [],
-             stab: 'side', duck: false, lift: 0, liftDir: 0, shells: SHELLS };
+             stab: 'side', duck: false, lift: 0, liftDir: 0, shells: SHELLS, landT: 0, pumpT: 0 };
   bits = [];
   fireballs = [];
   towerFires = [];
@@ -1563,22 +1660,34 @@ function spawnAnimal(kind) {
   speaker[S.sound]();
 }
 
-// The sprite an animal is drawn with, and so the box it is hit in.
+// The frame an animal is drawn with, and so the box it is hit in.
+const GAIT_TICKS = 3;                    // ticks per step of a walk cycle
 function animalLook(a) {
-  const art = ART[a.kind];
-  if (a.kind === 'eagle') return { rows: a.state === 'dive' || a.t & 4 ? art.up : art.down, turns: 0 };
-  const busy = a.windup > 0 || a.state === 'leap' || a.state === 'charge';
-  if (a.state === 'climb') {
-    if (art.climb1) return { rows: a.t & 8 ? art.climb1 : art.climb2, turns: 0 };
-    return { rows: a.t & 4 ? art.walk1 : art.walk2, turns: SPECIES[a.kind].upright ? 0 : 3 };
+  const art = ART[a.kind], S = SPECIES[a.kind];
+  const cycle = (n, ticks) => Math.floor(a.t / ticks) % n;
+  const walk = () => art['walk' + (1 + cycle(4, GAIT_TICKS))];
+  if (a.kind === 'eagle') {
+    if (a.state === 'dive') {             // tucked in, then talons out as it reaches the ranger
+      const near = Math.hypot(player.x - a.x, player.y - 6 - a.y) < 16;
+      return { frame: near ? art.grab : art.dive, turns: 0 };
+    }
+    return { frame: art[['up', 'mid', 'down', 'mid'][cycle(4, a.state === 'rise' ? 2 : 4)]], turns: 0 };
   }
-  if (busy && art.attack) return { rows: art.attack, turns: 0 };
-  const moving = a.state === 'enter' || a.state === 'fall' || a.moving;
-  return { rows: moving && a.t & 4 ? art.walk2 : art.walk1, turns: 0 };
+  if (a.state === 'climb') {
+    if (art.climb1) return { frame: cycle(2, 6) ? art.climb2 : art.climb1, turns: 0 };
+    return { frame: walk(), turns: S.upright ? 0 : 3 };
+  }
+  if (a.holding) return { frame: art.strike, turns: 0 };
+  if (a.carry) return { frame: art.heft, turns: 0 };
+  if (a.state === 'charge') return { frame: cycle(2, 2) ? art.charge2 : art.charge1, turns: 0 };
+  if (a.state === 'leap' || a.state === 'fall') return { frame: art.leap || art.windup, turns: 0 };
+  if (a.windup > 0) return { frame: art.windup, turns: 0 };
+  if (a.swipe > 0) return { frame: art.strike, turns: 0 };
+  return { frame: a.moving ? walk() : art.walk2, turns: 0 };   // walk2 has the feet together: standing
 }
 function animalBox(a) {
   if (a.kind === 'eagle') return { x0: a.x - 4, x1: a.x + 4, y0: a.y - 2, y1: a.y + 2 };
-  const { rows, turns } = animalLook(a);
+  const { frame: { rows }, turns } = animalLook(a);
   let w = rows[0].length, h = rows.length;
   if (turns % 2) [w, h] = [h, w];
   return { x0: a.x - w / 2, x1: a.x + w / 2, y0: a.y - h, y1: a.y };
@@ -2304,10 +2413,18 @@ function muzzle(p) {
   if (p.stab === 'down') return { x: p.x + 2 * f, y: p.y + 6, ang: Math.PI / 2 };
   return { x: p.x + f * 9, y: p.y - (p.stab === 'low' ? 3 : 8), ang: f > 0 ? 0 : Math.PI };
 }
+// After each shot the pump is racked back and forward, and the spent shell flies out.
+const PUMP_TICKS = 5;
+const pumping = p => p.pumpT > 0;
 function updateGun(up, down) {
   const p = player;
   if (p.slashCooldown > 0) p.slashCooldown--;
-  if (p.slash > 0) p.slash--;
+  if (p.pumpT > 0) p.pumpT--;
+  if (p.slash > 0 && --p.slash === 0) {
+    p.pumpT = PUMP_TICKS;
+    speaker.click();
+    bits.push({ x: p.x + p.facing * 3, y: p.y - 7, vx: -p.facing * (0.6 + Math.random() * 0.6), vy: -1.6, c: RED, size: 1, life: 12 });
+  }
   const canAct = ALIVE.includes(p.state) && p.state !== 'falling' && p.state !== 'ladder' && p.blaze <= 0;
   if (!canAct || !tapped.knife || p.slashCooldown > 0) return;
   if (p.shells <= 0) {
@@ -2418,6 +2535,7 @@ function onFoot(move, floorY, overFloor, down) {
   }
   if (p.air && tapped.chute) p.chuteArmed = true;
   if (p.heel > 0) p.heel--;
+  if (p.landT > 0) p.landT--;
   if (p.air) {
     if (p.lift > 0) {                   // held up and carried off by the sasquatch's mind
       p.lift--;
@@ -2436,6 +2554,7 @@ function onFoot(move, floorY, overFloor, down) {
       p.jumps = 0;
       p.heel = 0;
       p.chuteArmed = false;
+      p.landT = LAND_TICKS;              // a moment's crouch to take the landing
       speaker.land();
     }
   } else {
@@ -2696,6 +2815,7 @@ function tick() {
         p.y = groundAt(p.x);
         p.state = 'ground';
         p.vx = p.vy = 0;
+        p.landT = LAND_TICKS;
         speaker.land();
         reachedGround();
       } else splat();
@@ -2717,6 +2837,7 @@ function tick() {
       p.air = false;
       p.jumps = 0;
       p.chuteArmed = false;
+      p.landT = LAND_TICKS;
       speaker.land();
     } else if (p.y >= groundAt(p.x)) {
       p.y = groundAt(p.x);
@@ -2725,6 +2846,7 @@ function tick() {
       p.air = false;
       p.vy = p.vx = 0;
       p.jumps = 0;
+      p.landT = LAND_TICKS;
       speaker.land();
       reachedGround();
     }
@@ -2985,12 +3107,15 @@ function drawGun(p) {
     line(gx, p.y - 1, gx, p.y + 5, GREY);
     if (flash) { rect(gx - 1, p.y + 6, 3, 2, YELLOW); plot(gx, p.y + 6, PALEY); }
   } else {
-    // Shouldered and level when firing; carried at the hip otherwise.
-    const y = p.duck ? p.y - 3 : firing ? p.y - 8 : p.y - 6;
-    const back = firing ? 1 : 0;
+    // Shouldered and level when firing, kicked back by the shot; carried at the hip otherwise.
+    const landing = p.landT > 0 && !p.air && !p.walking && !firing;
+    const y = p.duck ? p.y - 3 : firing ? p.y - 8 : landing ? p.y - 5 : p.y - 6;
+    const back = firing && !flash ? 1 : 0;
     line(p.x + f * (back + 0), y + (firing ? 0 : 1), p.x + f * (back + 2), y, BROWN);
     line(p.x + f * (back + 3), y, p.x + f * (back + 8), y, GREY);
-    plot(p.x + f * (back + 5), y + 1, DGREY);            // the pump
+    const pump = back + 5 - (pumping(p) && p.pumpT > 2 ? 2 : 0);   // racked back, then home
+    plot(p.x + f * pump, y + 1, DGREY);
+    if (pumping(p)) plot(p.x + f * pump, y + 2, SKIN);           // the hand working it
     if (firing && flash) {
       rect(p.x + f * 10 - (f < 0 ? 2 : 0), y - 1, 3, 3, YELLOW);
       plot(p.x + f * 10, y, PALEY);
@@ -3051,7 +3176,7 @@ function drawRing(g) {
 
 function drawAnimal(a) {
   const S = SPECIES[a.kind];
-  const { rows, turns } = animalLook(a);
+  const { frame, turns } = animalLook(a), { rows, colours } = frame;
   let flip = a.facing < 0, top;
   if (turns % 2) {                         // climbing, head up: rotate about the middle, keep the feet at a.y
     top = a.y - rows[0].length / 2 - (rows.length - 1) / 2;
@@ -3060,7 +3185,6 @@ function drawAnimal(a) {
     top = a.y - 2;
   } else {
     top = a.y - rows.length;
-    if (a.windup > 0 && a.kind === 'lion') top += 1;   // crouched to pounce
   }
   if (a.invulnerable > 0 && a.blaze <= 0 && a.t & 1) return;
   if (a.blaze > 0) {
@@ -3069,25 +3193,25 @@ function drawAnimal(a) {
       const fx = a.x + Math.round(Math.random() * 10 - 5), len = 3 + Math.floor(Math.random() * 6);
       for (let j = 0; j < len; j++) plot(fx, top + 2 - j, flame(j / len));
     }
-  } else if (a.kind === 'sasquatch' && a.glow > 0) {
-    sprite(rows, a.x, top, turns, flip, (i, j, c) => (c === '2' ? (a.t & 1 ? WHITE : PINK) : COATS.sasquatch[c]));
+  } else if (a.kind === 'sasquatch' && a.glow > 0) {   // eyes ablaze while its mind is at work
+    sprite(rows, a.x, top, turns, flip, (i, j, c) => (c === 'e' ? (a.t & 1 ? WHITE : PINK) : colours[j][i]));
     for (let k = 0; k < 8; k++) {
       const ang = Math.random() * Math.PI * 2;
       plot(a.x + Math.cos(ang) * 7, top + 2 + Math.sin(ang) * 5, k % 2 ? PINK : PURPLE);
     }
   } else {
-    const coat = COATS[a.kind];
-    sprite(rows, a.x, top, turns, flip, (i, j, c) => coat[c]);
+    sprite(rows, a.x, top, turns, flip, (i, j) => colours[j][i]);
   }
   const reach = a.facing;
-  if (a.kind === 'moose' && a.state !== 'climb') {   // the antlers, on fire
-    const hx = a.x + a.facing * 5;
+  if (a.kind === 'moose' && a.state !== 'climb') {   // the antlers, on fire; lowered with the head to charge
+    const low = frame === ART.moose.windup || frame === ART.moose.charge1 || frame === ART.moose.charge2;
+    const hx = a.x + a.facing * (low ? 6 : 5), ay = top + (low ? 3 : 1);
     for (const side of [-1, 1]) {
       const bx = hx + side * 2;
-      line(hx, top + 1, bx + side * 2, top - 3, TAN);
+      line(hx, ay, bx + side * 2, ay - 4, TAN);
       for (let k = 0; k < 3; k++) {
         const fx = bx + side * k, len = 2 + Math.floor(Math.random() * (a.state === 'charge' || a.windup > 0 ? 7 : 4));
-        for (let j = 0; j < len; j++) plot(fx, top - 3 - j, flame(j / len));
+        for (let j = 0; j < len; j++) plot(fx, ay - 4 - j, flame(j / len));
       }
     }
   }
@@ -3110,10 +3234,10 @@ function drawPlayer() {
   const p = player, top = p.y - 12, flip = p.facing < 0;
   if (p.state === 'escaped') return;
   if (p.state === 'torn') {                // held up, armless, shaking
-    const { rows, colours } = RANGER.stand, shirt = rows.findIndex(r => r.includes('1'));
+    const { rows, colours } = RANGER.flail;
     const jx = p.age > ARMS_OFF ? (p.age & 1 ? 1 : -1) : 0;
     sprite(rows, p.x + jx, p.y - rows.length, 0, flip, (i, j, c) =>
-      c === '3' && j >= shirt ? (p.age > ARMS_OFF ? (p.age & 2 ? RED : DRED) : SKIN) : colours[j][i]);
+      ARMS.includes(c) && p.age > ARMS_OFF ? (p.age & 2 ? RED : DRED) : colours[j][i]);
     return;
   }
   if (p.state === 'dead') {
@@ -3144,10 +3268,12 @@ function drawPlayer() {
   if (p.state === 'roof' || p.state === 'ground') {
     const teeter = p.state === 'roof' && !p.air && Math.abs(p.x - TOWER_X) > ROOF_HALF - 4;
     pose = p.duck ? (p.slash > 0 && p.stab === 'low' ? 'duckSlash' : 'duck')
-      : p.slash > 0 ? (p.stab === 'up' ? 'stabUp' : p.stab === 'down' ? 'stabDown' : 'slash')
+      : p.slash > 0 ? (p.stab === 'up' ? 'stabUp' : p.stab === 'down' ? 'stabDown' : p.slash >= GUN_TICKS - 1 ? 'fire' : 'aim')
       : p.heel > 0 ? 'heel'
-      : p.air ? 'jump'
-      : p.walking ? (p.age & 2 ? 'walk' : 'stand')
+      : p.air ? (p.vy < 0.6 ? 'jump' : 'drop')
+      : p.landT > 0 ? 'land'
+      : p.walking ? 'walk' + (1 + Math.floor(p.age / 3) % 4)
+      : pumping(p) ? 'pump'
       : teeter ? (p.age & 4 ? 'wave' : 'flail') : 'stand';
     if (p.hasChute && !p.duck) {                     // the pack
       const px = p.x - p.facing * 4 - (p.facing > 0 ? 1 : 0);
@@ -3166,12 +3292,12 @@ function drawPlayer() {
     drawChute(Math.round(p.x), Math.round(top), Math.min(1, (p.age + 1) / 4));
     pose = 'hang';
   } else if (p.state === 'ladder') {
-    pose = 'hang';
+    pose = p.walking && Math.floor(p.age / 4) % 2 ? 'climb2' : 'climb1';   // hand over hand
   }
 
   if (p.blaze > 0) {
     // Engulfed: a flaming silhouette with fire streaming off it.
-    sprite(SPRITES.flail, p.x, top, turns, flip, (i, j) => FIRE[(i + j + p.age) % 4]);
+    sprite(RANGER.flail.rows, p.x, top, turns, flip, (i, j) => FIRE[(i + j + p.age) % 4]);
     for (let k = 0; k < 7; k++) {
       const fx = p.x + Math.round(Math.random() * 8 - 4), len = 3 + Math.floor(Math.random() * 7);
       for (let j = 0; j < len; j++) plot(fx, top + 2 - j + Math.random() * 6, flame(j / len));
