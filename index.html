@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#000000">
+<title>Fire Tower</title>
+<meta name="claude:search" content="A retro arcade game in the four-colour CGA style of the old PC game Sopwith. A forest ranger on a fire lookout tower dodges fireballs thrown by a spreading forest fire, jumping over them to earn a parachute and float down to the next level. Walk off the edge without one and you splat with a PC-speaker explosion. Plays with arrow keys and space, or on-screen buttons on a phone.">
+<style>
+  html, body {
+    margin: 0; height: 100%; background: #000; overflow: hidden;
+    touch-action: none; overscroll-behavior: none;
+    -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+  }
+  #game {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    display: flex; align-items: center; justify-content: center;
+  }
+  canvas { image-rendering: pixelated; display: block; }
+
+  /* On-screen controls, shown only on touch screens */
+  #pad { display: none; }
+  body.touch #pad {
+    position: fixed; left: 0; right: 0; bottom: 0;
+    display: flex; justify-content: space-between; align-items: flex-end;
+    padding: 14px calc(16px + env(safe-area-inset-right)) calc(18px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+    pointer-events: none;
+  }
+  .cluster { display: flex; gap: 12px; }
+  .btn {
+    pointer-events: auto;
+    width: 78px; height: 78px; box-sizing: border-box;
+    display: flex; align-items: center; justify-content: center;
+    background: #000; color: #FF55FF;
+    border: 4px solid #55FFFF;
+    font: bold 26px/1 "Courier New", monospace;
+  }
+  .btn.jump { width: 104px; color: #FFFFFF; border-color: #FF55FF; font-size: 22px; }
+  .btn.on { background: #FF55FF; color: #000; }
+  @media (orientation: landscape) {
+    .cluster { flex-direction: row; gap: 8px; }
+    .btn { width: 60px; height: 60px; font-size: 22px; }
+    .btn.jump { width: 72px; height: 72px; font-size: 17px; }
+  }
+</style>
+</head>
+<body>
+<div id="game">
+  <canvas id="screen" width="320" height="200" data-key="jump"
+          aria-label="Fire Tower game. Arrow keys or the on-screen arrows walk; space or the jump button jumps."></canvas>
+</div>
+<div id="pad" aria-hidden="true">
+  <div class="cluster" id="arrows">
+    <div class="btn" data-key="left">&#9664;</div>
+    <div class="btn" data-key="right">&#9654;</div>
+  </div>
+  <div class="btn jump" id="jumpBtn" data-key="jump">JUMP</div>
+</div>
+<script>
+'use strict';
+
+// ---------------------------------------------------------------- constants
+const W = 320, H = 200;
+const TICK = 1000 / 18.2;              // the PC's timer interrupt rate
+const TICKS_PER_MIN = 18.2 * 60;
+const BLACK = 0, CYAN = 1, MAGENTA = 2, WHITE = 3;
+const CGA = [0xFF000000, 0xFFFFFF55, 0xFFFF55FF, 0xFFFFFFFF]; // ABGR
+
+const TOWER_X = 160;
+const ROOF_Y = 38, ROOF_HALF = 23;
+const CABIN_BOTTOM = ROOF_Y + 22;
+const GROUND_Y = 166;                  // flat clearing under the tower
+const CLEARING = 62;
+const STATUS_Y = 178;
+
+const WALK_SPEED = 2, GRAVITY = 0.36, JUMP_SPEED = 3.4;
+const RESTART_DELAY = 22;              // ticks before a restart is accepted
+
+const BURN_PER_MIN = 0.25;             // share of the forest that catches fire each minute
+const BURN_TICKS = 18.2 * 45;          // how long a tree burns before it is a charred snag
+const FIREBALL_GRAVITY = 0.12, FIREBALL_RADIUS = 2, MAX_FIREBALLS = 8;
+const LEVEL_STEP = 1.33;               // each level: fireballs 33% bigger, more numerous, faster
+const JUMPS_FOR_CHUTE = 3;
+const CHUTE_DELAY = 5;                 // ticks of free fall before the canopy opens
+const CHUTE_SINK = 1.3, CHUTE_STEER = 1.3;
+const LANDED_TICKS = 60;               // celebration before the next level
+
+// ---------------------------------------------------------------- display
+const canvas = document.getElementById('screen');
+const ctx = canvas.getContext('2d');
+const image = ctx.createImageData(W, H);
+const pixels = new Uint32Array(image.data.buffer);
+const gameBox = document.getElementById('game');
+const pad = document.getElementById('pad');
+
+let isTouch = matchMedia('(pointer: coarse)').matches;
+if (isTouch) document.body.classList.add('touch');
+
+function fitScreen() {
+  // Room left over once the touch buttons have theirs: below the game when
+  // upright, beside it when sideways.
+  let w = innerWidth, h = innerHeight;
+  if (isTouch) {
+    if (innerHeight >= innerWidth) {
+      h = pad.getBoundingClientRect().top;
+    } else {
+      const left = document.getElementById('arrows').getBoundingClientRect().right;
+      const right = innerWidth - document.getElementById('jumpBtn').getBoundingClientRect().left;
+      w = innerWidth - 2 * (Math.max(left, right) + 8);
+    }
+  }
+  gameBox.style.height = h + 'px';
+  // Whole-number scaling in physical pixels keeps every CGA pixel the same size,
+  // unless that would waste a lot of a small screen; then just fill it.
+  const dpr = window.devicePixelRatio || 1;
+  const fit = Math.min(w * dpr / W, h * dpr / H);
+  let scale = Math.max(1, Math.floor(fit));
+  if (scale < fit * 0.85) scale = fit;
+  canvas.style.width = W * scale / dpr + 'px';
+  canvas.style.height = H * scale / dpr + 'px';
+}
+addEventListener('resize', fitScreen);
+addEventListener('orientationchange', () => setTimeout(fitScreen, 200));
+fitScreen();
+
+let target = new Uint8Array(W * H);    // current drawing surface
+
+function plot(x, y, c) {
+  x = Math.round(x); y = Math.round(y);
+  if (x >= 0 && x < W && y >= 0 && y < H) target[y * W + x] = c;
+}
+function rect(x, y, w, h, c) {
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) plot(x + i, y + j, c);
+}
+function line(x0, y0, x1, y1, c) {
+  const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) || 1;
+  for (let i = 0; i <= n; i++) plot(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, c);
+}
+const flicker = () => Math.random() < 0.5 ? MAGENTA : WHITE;
+
+// 5x7 font: each character is seven rows, one base-32 digit per row.
+const FONT = {
+  A:'ehhvhhh', B:'uhhuhhu', C:'ehggghe', D:'uhhhhhu', E:'vgguggv', F:'vgguggg', G:'ehgnhhf',
+  H:'hhhvhhh', I:'e44444e', J:'72222ic', K:'hikokih', L:'ggggggv', M:'hrllhhh', N:'hhpljhh',
+  O:'ehhhhhe', P:'uhhuggg', Q:'ehhhlid', R:'uhhukih', S:'fgge11u', T:'v444444', U:'hhhhhhe',
+  V:'hhhhha4', W:'hhhllla', X:'hha4ahh', Y:'hhha444', Z:'v1248gv',
+  0:'ehjlphe', 1:'4c4444e', 2:'eh1248v', 3:'v2421he', 4:'26aiv22', 5:'vgu11he', 6:'68guhhe',
+  7:'v124888', 8:'ehhehhe', 9:'ehhf12c', '<':'048v840', '>':'042v240', ':':'0cc0cc0',
+  '%':'pq248bj', '!':'4444404', '/':'11248gg', '+':'044v440'
+};
+function text(str, x, y, c) {
+  for (const ch of str) {
+    const glyph = FONT[ch];
+    if (glyph) for (let r = 0; r < 7; r++) {
+      const bits = parseInt(glyph[r], 32);
+      for (let b = 0; b < 5; b++) if (bits & (16 >> b)) plot(x + b, y + r, c);
+    }
+    x += 6;
+  }
+}
+function centered(str, y, c) {
+  const w = str.length * 6 - 1, x = (W - w) >> 1;
+  rect(x - 4, y - 4, w + 8, 15, BLACK);
+  text(str, x, y, c);
+}
+const clockText = ticks => {
+  const s = Math.floor(ticks / 18.2);
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+};
+
+// ---------------------------------------------------------------- sprites
+const HEAD = ['..222..', '2222222', '..333..', '..333..'];
+const SPRITES = {
+  stand: [...HEAD, '.11111.', '3.111.3', '3.111.3', '..111..', '..2.2..', '..2.2..', '..2.2..', '.22.22.'],
+  walk:  [...HEAD, '.11111.', '.31113.', '..111..', '..111..', '..222..', '.22.2..', '.2...2.', '22...22'],
+  jump:  [...HEAD, '3.111.3', '.11111.', '..111..', '..111..', '..2.2..', '.22.22.', '.......', '.......'],
+  flail: [...HEAD, '3.111.3', '.11111.', '..111..', '..111..', '..2.2..', '.2...2.', '.2...2.', '2.....2'],
+  wave:  ['3.222.3', '3222223', '.13331.', '.13331.', '..111..', '..111..', '..111..', '..111..', '..2.2..', '..2.2..', '.2...2.', '2.....2'],
+  hang:  ['3.222.3', '3222223', '3.333.3', '3.333.3', '.11111.', '..111..', '..111..', '..111..', '..2.2..', '..2.2..', '..2.2..', '.22.22.']
+};
+function sprite(rows, cx, top, turns, flip) {
+  // turns: quarter rotations about the middle of the sprite
+  const h = rows.length, w = rows[0].length, my = (h - 1) / 2, mx = (w - 1) / 2;
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const c = rows[j][i];
+    if (c === '.') continue;
+    let dx = (flip ? w - 1 - i : i) - mx, dy = j - my;
+    for (let t = 0; t < turns; t++) [dx, dy] = [-dy, dx];
+    plot(Math.floor(cx + dx), Math.floor(top + my + dy), +c);
+  }
+}
+
+// ---------------------------------------------------------------- scenery
+let seed = 1917;
+function rnd() {                       // fixed seed: the same forest every time
+  seed = (seed * 1103515245 + 12345) % 2147483648;
+  return seed / 2147483648;
+}
+
+const ground = [];
+for (let x = 0, y = GROUND_Y; x < W; x++) ground[x] = y;
+for (const dir of [-1, 1]) {
+  let y = GROUND_Y;
+  for (let x = TOWER_X + dir * CLEARING; x >= 0 && x < W; x += dir) {
+    if (rnd() < 0.35) y += rnd() < 0.5 ? -1 : 1;
+    y = Math.max(GROUND_Y - 8, Math.min(GROUND_Y + 5, y));
+    ground[x] = y;
+  }
+}
+const groundAt = x => ground[Math.max(0, Math.min(W - 1, Math.round(x)))];
+
+// Forest: hollow trees behind, solid trees in front, a clearing in the middle.
+const trees = [];
+for (let x = 4; x < W; x += 14 + Math.floor(rnd() * 8)) {
+  const h = 38 + Math.floor(rnd() * 22);
+  if (Math.abs(x - TOWER_X) > CLEARING - 6) trees.push({ x, base: ground[x], h, solid: false });
+}
+for (let x = -2; x < W + 6; x += 12 + Math.floor(rnd() * 12)) {
+  const h = 20 + Math.floor(rnd() * 20);
+  if (Math.abs(x - TOWER_X) > CLEARING) trees.push({ x, base: groundAt(x), h, solid: true });
+}
+
+function drawTree(t) {
+  const { x, base, h, solid } = t;
+  const trunk = 4, tiers = 3, top = base - h, leaf = h - trunk;
+  const burning = t.litAt !== null && clock - t.litAt < BURN_TICKS;
+  const charred = t.litAt !== null && clock - t.litAt >= BURN_TICKS * 0.7;
+
+  if (charred) {                       // a bare snag with stubby branches
+    line(x, base - 1, x, top + h * 0.3, MAGENTA);
+    for (let j = 0; j < 4; j++) {
+      const y = top + h * (0.4 + j * 0.13), len = 2 + (j % 2) * 2 + j;
+      line(x, y, x + (j % 2 ? len : -len), y - len * 0.7, MAGENTA);
+    }
+  } else {
+    rect(x - 1, base - trunk, 2, trunk, MAGENTA);
+    for (let j = 0; j < leaf; j++) {
+      const tier = Math.floor(j * tiers / leaf);
+      const within = j * tiers / leaf - tier;
+      const half = Math.round(tier * h * 0.05 + within * h * 0.17);
+      const brim = within + tiers / leaf >= 1;
+      for (let i = -half; i <= half; i++) {
+        const edge = Math.abs(i) >= half || brim;
+        const speck = solid && (i + j * 3) % 5 !== 0;
+        let c = edge || speck ? CYAN : BLACK;
+        if (burning && (c || Math.random() < 0.3)) c = Math.random() < 0.85 ? flicker() : BLACK;
+        plot(x + i, top + j, c);
+      }
+      plot(x - half - 1, top + j, BLACK);
+      plot(x + half + 1, top + j, BLACK);
+    }
+  }
+  if (burning) {                       // tongues of flame licking up from the crown
+    const fy = charred ? top + h * 0.3 : top + h * 0.25;
+    for (let k = 0; k < 9; k++) {
+      const fx = x + Math.round((Math.random() - 0.5) * h * 0.4);
+      const len = 4 + Math.floor(Math.random() * h * 0.4);
+      for (let j = 0; j < len; j++) {
+        const c = j > len * 0.55 ? MAGENTA : WHITE, wob = Math.random() < 0.3 ? 1 : 0;
+        plot(fx + wob, fy - j, c);
+        if (j < len * 0.5) plot(fx + wob + 1, fy - j, c);
+      }
+    }
+  }
+}
+
+function drawStatic() {
+  for (let x = 0; x < W; x++) plot(x, ground[x], WHITE);
+
+  // Tower legs, cross-bracing and ladder
+  const deckY = CABIN_BOTTOM, legTop = 11, legBottom = 20;
+  const spread = y => legTop + (legBottom - legTop) * (y - deckY) / (GROUND_Y - deckY);
+  const bays = 5, bayH = (GROUND_Y - deckY) / bays;
+  for (let b = 0; b < bays; b++) {
+    const y0 = Math.round(deckY + b * bayH), y1 = Math.round(deckY + (b + 1) * bayH);
+    const s0 = spread(y0), s1 = spread(y1);
+    line(TOWER_X - s0, y0, TOWER_X + s1, y1, CYAN);
+    line(TOWER_X + s0, y0, TOWER_X - s1, y1, CYAN);
+    if (b < bays - 1) line(TOWER_X - s1, y1, TOWER_X + s1, y1, WHITE);
+  }
+  for (const side of [-1, 1]) for (const w of [0, 1]) {
+    line(TOWER_X + side * (legTop + w), deckY, TOWER_X + side * (legBottom + w), GROUND_Y, WHITE);
+  }
+  rect(TOWER_X - 2, deckY, 5, GROUND_Y - deckY, BLACK);
+  line(TOWER_X - 2, deckY, TOWER_X - 2, GROUND_Y - 1, MAGENTA);
+  line(TOWER_X + 2, deckY, TOWER_X + 2, GROUND_Y - 1, MAGENTA);
+  for (let y = deckY + 3; y < GROUND_Y; y += 4) line(TOWER_X - 2, y, TOWER_X + 2, y, MAGENTA);
+
+  // Cabin with windows, under the flat roof the ranger stands on
+  rect(TOWER_X - 20, deckY - 1, 41, 3, WHITE);
+  rect(TOWER_X - 15, ROOF_Y + 3, 31, 18, MAGENTA);
+  for (let i = 0; i < 3; i++) {
+    rect(TOWER_X - 13 + i * 9, ROOF_Y + 6, 8, 7, BLACK);
+    rect(TOWER_X - 12 + i * 9, ROOF_Y + 7, 6, 5, CYAN);
+  }
+  rect(TOWER_X - ROOF_HALF, ROOF_Y, ROOF_HALF * 2 + 1, 3, WHITE);
+
+  // Status bar frame
+  line(0, STATUS_Y, W - 1, STATUS_Y, MAGENTA);
+  rect(112, STATUS_Y + 1, 1, H - STATUS_Y - 1, MAGENTA);
+  rect(207, STATUS_Y + 1, 1, H - STATUS_Y - 1, MAGENTA);
+}
+const scenery = new Uint8Array(W * H);
+target = scenery;
+drawStatic();
+const frame = new Uint8Array(W * H);
+target = frame;
+
+// Little map in the status bar
+const MAP_X = 114, MAP_W = 92, MAP_Y = STATUS_Y + 2, MAP_H = 19;
+const mapPoint = (x, y) => [MAP_X + x * MAP_W / W, MAP_Y + y * MAP_H / STATUS_Y];
+
+// ---------------------------------------------------------------- PC speaker
+// One square-wave voice that is either on at some pitch, or off. A sound only
+// cuts in over one of the same or lower priority, as a game would arbitrate it.
+const speaker = {
+  ctx: null, osc: null, gate: null, busyUntil: 0, busyPriority: 0,
+  wake() {
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      // On iPhone, play even with the ring/silent switch set to silent.
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* older Safari */ }
+      this.ctx = new AC();
+      this.osc = this.ctx.createOscillator();
+      this.osc.type = 'square';
+      this.gate = this.ctx.createGain();
+      this.gate.gain.value = 0;
+      this.osc.connect(this.gate).connect(this.ctx.destination);
+      this.osc.start();
+    }
+    if (this.ctx.state !== 'running') this.ctx.resume();
+  },
+  // notes: [frequency, seconds] pairs; frequency 0 is silence
+  play(notes, priority = 0) {
+    if (!this.ctx) return;
+    let t = this.ctx.currentTime;
+    if (t < this.busyUntil && priority < this.busyPriority) return;
+    this.osc.frequency.cancelScheduledValues(t);
+    this.gate.gain.cancelScheduledValues(t);
+    for (const [freq, dur] of notes) {
+      if (freq) this.osc.frequency.setValueAtTime(freq, t);
+      this.gate.gain.setValueAtTime(freq ? 0.12 : 0, t);
+      t += dur;
+    }
+    this.gate.gain.setValueAtTime(0, t);
+    this.busyUntil = t;
+    this.busyPriority = priority;
+  },
+  silence() { this.play([], 9); this.busyUntil = 0; },
+  step(odd) { this.play([[odd ? 190 : 150, 0.012]], 0); },
+  launch() { this.play([[55, 0.02], [42, 0.02], [70, 0.015]], 0); },
+  poof() { this.play([[900, 0.006], [0, 0.01], [600, 0.006], [0, 0.01], [1300, 0.006]], 0); },
+  jump() { this.play([[300, 0.015], [450, 0.015], [650, 0.015], [900, 0.015]], 1); },
+  land() { this.play([[90, 0.02]], 1); },
+  cleared() { this.play([[1175, 0.04], [0, 0.02], [1568, 0.06]], 1); },
+  earned() { this.play([[523, 0.07], [659, 0.07], [784, 0.07], [1047, 0.07], [0, 0.04], [784, 0.06], [1047, 0.16]], 2); },
+  chuteOpen() { this.play([[200, 0.02], [0, 0.02], [140, 0.05]], 2); },
+  whistle(freq) { this.play([[freq, 0.12]], 2); },  // refreshed every tick while falling
+  sizzle() {
+    const notes = [];
+    for (let i = 0; i < 30; i++) notes.push([Math.random() < 0.3 ? 0 : 1400 + Math.random() * 2400, 0.008]);
+    this.play(notes, 2);
+  },
+  fanfare() {
+    const tune = [392, 0, 392, 0, 523, 659, 0, 523, 659, 784, 0, 784, 1047];
+    this.play(tune.map(f => [f, f ? 0.09 : 0.03]), 3);
+  },
+  splat() {
+    const notes = [[70, 0.03]], n = 110;
+    for (let i = 0; i < n; i++) {                     // random pitches whose ceiling drops away
+      const fade = 1 - i / n;
+      notes.push([35 + Math.random() * (60 + 2200 * fade * fade), 0.008]);
+    }
+    for (let i = 0; i < 6; i++) {                     // droplets pattering down
+      notes.push([0, 0.03 + Math.random() * 0.05]);
+      const f = 300 + Math.random() * 500;
+      notes.push([f, 0.008], [f * 1.5, 0.008], [f * 2.1, 0.008]);
+    }
+    this.play(notes, 3);
+  }
+};
+
+// ---------------------------------------------------------------- input
+// Keyboard and touch each keep their own "held" set; a press of either also
+// leaves a tap, so a press shorter than one tick still counts.
+const keyHeld = { left: false, right: false };
+const touchHeld = { left: false, right: false, jump: false };
+const tapped = { left: false, right: false, jump: false };
+const KEYS = { ArrowLeft: 'left', ArrowRight: 'right', Space: 'jump', Enter: 'jump' };
+
+addEventListener('keydown', e => {
+  const key = KEYS[e.code];
+  if (!key || e.metaKey || e.ctrlKey || e.altKey) return;
+  e.preventDefault();
+  speaker.wake();
+  if (e.repeat) return;
+  tapped[key] = true;
+  if (key !== 'jump') keyHeld[key] = true;
+});
+canvas.addEventListener('pointerdown', () => speaker.wake());
+addEventListener('keyup', e => {
+  const key = KEYS[e.code];
+  if (key && key !== 'jump') keyHeld[key] = false;
+});
+
+const buttons = [...document.querySelectorAll('.btn')];
+function readTouches(e) {
+  e.preventDefault();
+  speaker.wake();
+  if (!isTouch) {
+    isTouch = true;
+    document.body.classList.add('touch');
+    fitScreen();
+  }
+  // Which button is under each finger now; sliding between arrows works.
+  const now = { left: false, right: false, jump: false };
+  for (const t of e.touches) {
+    const el = document.elementFromPoint(t.clientX, t.clientY);
+    const btn = el && el.closest('[data-key]');
+    if (btn) now[btn.dataset.key] = true;
+  }
+  for (const k in now) {
+    if (now[k] && !touchHeld[k]) tapped[k] = true;
+    touchHeld[k] = now[k];
+  }
+  for (const b of buttons) b.classList.toggle('on', now[b.dataset.key]);
+}
+for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
+  document.addEventListener(type, readTouches, { passive: false });
+}
+document.addEventListener('gesturestart', e => e.preventDefault());
+document.addEventListener('contextmenu', e => e.preventDefault());
+
+function letGo() {
+  keyHeld.left = keyHeld.right = false;
+  touchHeld.left = touchHeld.right = touchHeld.jump = false;
+  for (const b of buttons) b.classList.remove('on');
+  speaker.silence();
+}
+addEventListener('blur', letGo);
+document.addEventListener('visibilitychange', () => { if (document.hidden) letGo(); });
+
+// ---------------------------------------------------------------- game
+let player, bits, fireballs, clock, lit, igniteOrder, cleared, banner;
+let level = 1, falls = 0, started = false;
+const stains = new Map();              // "x,y" -> colour; stays between lives
+const levelScale = () => Math.pow(LEVEL_STEP, level - 1);
+
+function respawn() {
+  player = { state: 'roof', x: TOWER_X, y: ROOF_Y, vx: 0, vy: 0, air: false, burning: false,
+             hasChute: false, facing: 1, walking: false, age: 0 };
+  bits = [];
+  fireballs = [];
+  clock = 0;
+  lit = 0;
+  cleared = 0;
+  banner = level > 1 ? { text: 'LEVEL ' + level, c: WHITE, ticks: 40 } : null;
+  for (const t of trees) t.litAt = null;
+  // The fire starts at the far edges and closes in on the tower, roughly.
+  igniteOrder = trees.map(t => ({ t, d: Math.abs(t.x - TOWER_X) + Math.random() * 70 }))
+    .sort((a, b) => b.d - a.d).map(o => o.t);
+}
+
+function stain(x, y, c) {
+  x = Math.round(x);
+  if (x >= 0 && x < W) stains.set(x + ',' + Math.round(y), c);
+}
+function sparks(x, y, n, speed, life) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, v = Math.random() * speed;
+    bits.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - speed * 0.3,
+                c: flicker(), size: 1, life: life + Math.floor(Math.random() * life) });
+  }
+}
+
+function splat() {
+  player.state = 'dead';
+  player.age = 0;
+  player.y = GROUND_Y;
+  falls++;
+  speaker.splat();
+  for (let i = 0; i < 90; i++) {
+    const a = Math.PI * (0.04 + 0.92 * Math.random()), v = 1.5 + Math.random() * 5.5;
+    bits.push({
+      x: player.x, y: GROUND_Y - 2,
+      vx: Math.cos(a) * v * 0.8, vy: -Math.sin(a) * v,
+      c: [MAGENTA, MAGENTA, MAGENTA, WHITE, CYAN][i % 5],
+      size: i % 6 === 0 ? 2 : 1
+    });
+  }
+  for (let i = -8; i <= 8; i++) {
+    stain(player.x + i, GROUND_Y, MAGENTA);
+    if (Math.abs(i) < 6 && Math.random() < 0.7) stain(player.x + i, GROUND_Y + 1, MAGENTA);
+  }
+}
+
+function startFalling(vx) {
+  player.state = 'falling';
+  player.age = 0;
+  player.vx = vx;
+}
+
+function scorched(fb) {
+  // Knocked off the tower the way the fireball was going, on fire; a chute burns away.
+  player.burning = true;
+  player.hasChute = false;
+  player.air = true;
+  player.vy = player.state === 'chute' ? 0 : -3;
+  startFalling(Math.sign(fb.vx || 1) * (player.state === 'chute' ? 1 : 2.6));
+  speaker.sizzle();
+  sparks(player.x, player.y - 10, 18, 2.5, 6);
+}
+
+function launchFireball() {
+  const s = levelScale();
+  const burning = trees.filter(t => t.litAt !== null && clock - t.litAt < BURN_TICKS);
+  if (!burning.length || fireballs.length >= Math.round(MAX_FIREBALLS * s)) return;
+  const t = burning[Math.floor(Math.random() * burning.length)];
+  const x0 = t.x, y0 = t.base - t.h * 0.75;
+  // Most are aimed at the ranger, the rest anywhere on the roof.
+  const tx = Math.random() < 0.6 ? player.x + (Math.random() - 0.5) * 12
+                                  : TOWER_X + (Math.random() * 2 - 1) * ROOF_HALF;
+  const ty = ROOF_Y - 2 - Math.random() * 10;
+  // Same arcs at every level, just flown faster: time shrinks, gravity grows with its square.
+  const T = (26 + Math.random() * 24) / s, g = FIREBALL_GRAVITY * s * s;
+  fireballs.push({ x: x0, y: y0, g, r: FIREBALL_RADIUS * s, vx: (tx - x0) / T,
+                   vy: (ty - y0 - 0.5 * g * T * T) / T, side: 0 });
+  speaker.launch();
+}
+
+function chuteBox() {                  // canopy, roughly, for fireball hits
+  return { x: player.x, y: player.y - 24, half: 9, h: 8 };
+}
+
+function tick() {
+  player.age++;
+  const right = keyHeld.right || touchHeld.right || tapped.right;
+  const left = keyHeld.left || touchHeld.left || tapped.left;
+  const move = (right ? 1 : 0) - (left ? 1 : 0);
+  if (move || tapped.jump) started = true;
+  if (banner && --banner.ticks <= 0) banner = null;
+  const alive = ['roof', 'falling', 'chute'].includes(player.state) && !player.burning;
+
+  // The fire: 25% of the forest more every minute, and it throws fireballs.
+  if (started && alive) {
+    clock++;
+    const due = Math.min(trees.length, 1 + Math.floor(trees.length * BURN_PER_MIN * clock / TICKS_PER_MIN));
+    while (lit < due) igniteOrder[lit++].litAt = clock;
+    const share = lit / trees.length;
+    if (Math.random() < (0.025 + 0.05 * share) * levelScale()) launchFireball();
+  }
+  for (const t of trees) {
+    const age = clock - t.litAt;
+    if (t.litAt !== null && age < BURN_TICKS && Math.random() < 0.05) {
+      sparks(t.x + (Math.random() - 0.5) * 6, t.base - t.h * 0.8, 1, 0.8, 8);
+    }
+  }
+
+  if (player.state === 'roof') {
+    player.walking = move !== 0 && !player.air;
+    if (move) {
+      player.facing = move;
+      player.x += move * WALK_SPEED;
+      if (!player.air && player.age % 3 === 0) speaker.step(player.age % 2);
+    }
+    const overRoof = Math.abs(player.x - TOWER_X) <= ROOF_HALF + 2;
+    if (!player.air && tapped.jump) {
+      player.air = true;
+      player.vy = -JUMP_SPEED;
+      speaker.jump();
+    }
+    if (player.air) {
+      player.vy += GRAVITY;
+      player.y += player.vy;
+      if (player.vy > 0 && player.y >= ROOF_Y) {
+        if (overRoof) {
+          player.y = ROOF_Y;
+          player.vy = 0;
+          player.air = false;
+          speaker.land();
+        } else {
+          startFalling(Math.sign(player.x - TOWER_X) * Math.max(0.7, Math.abs(move)));
+        }
+      }
+    } else if (!overRoof) {
+      startFalling(Math.sign(player.x - TOWER_X) * 0.7);
+    }
+  } else if (player.state === 'falling') {
+    player.vy += GRAVITY;
+    player.x += player.vx;
+    player.y += player.vy;
+    if (player.burning && player.age % 2) sparks(player.x, player.y - 8, 2, 1, 4);
+    if (player.hasChute && player.age >= CHUTE_DELAY) {
+      player.state = 'chute';
+      player.age = 0;
+      speaker.chuteOpen();
+    } else if (player.y >= groundAt(player.x)) {
+      splat();
+    } else if (!player.burning || player.age > 6) {
+      speaker.whistle(Math.max(250, 1900 - 1500 * (player.y - ROOF_Y) / (GROUND_Y - ROOF_Y)));
+    }
+  } else if (player.state === 'chute') {
+    // Drift down under the canopy, steering left and right.
+    player.vy += (CHUTE_SINK - player.vy) * 0.3;
+    player.vx += (move * CHUTE_STEER - player.vx) * 0.25;
+    if (move) player.facing = move;
+    player.x = Math.max(4, Math.min(W - 5, player.x + player.vx));
+    player.y += player.vy;
+    if (player.y >= groundAt(player.x)) {
+      player.y = groundAt(player.x);
+      player.state = 'landed';
+      player.age = 0;
+      speaker.fanfare();
+      banner = { text: 'SAFE LANDING!', c: CYAN, ticks: LANDED_TICKS };
+    }
+  } else if (player.state === 'landed') {
+    if (player.age >= LANDED_TICKS) {
+      level++;
+      respawn();
+      started = true;
+    }
+  } else if (tapped.jump && player.age > RESTART_DELAY) {
+    respawn();
+  }
+
+  for (const fb of fireballs) {
+    fb.vy += fb.g;
+    fb.x += fb.vx;
+    fb.y += fb.vy;
+    for (let i = 0; i < Math.ceil(fb.r / 2); i++) {
+      bits.push({ x: fb.x - fb.vx + (Math.random() - 0.5) * fb.r, y: fb.y - fb.vy + (Math.random() - 0.5) * fb.r,
+                  vx: 0, vy: -0.2, c: flicker(), size: 1, life: 3 });
+    }
+    const r = fb.r;
+    const onRoof = Math.abs(fb.x - TOWER_X) <= ROOF_HALF && fb.y + r >= ROOF_Y && fb.y <= CABIN_BOTTOM;
+    let hitsPlayer = false;
+    if (player.state === 'roof' || player.state === 'chute' || (player.state === 'falling' && !player.burning)) {
+      hitsPlayer = Math.abs(fb.x - player.x) <= 3 + r && fb.y >= player.y - 12 - r && fb.y <= player.y + r;
+      if (player.state === 'chute') {
+        const c = chuteBox();
+        hitsPlayer = hitsPlayer || (Math.abs(fb.x - c.x) <= c.half + r && fb.y >= c.y - r && fb.y <= c.y + c.h + r);
+      }
+    }
+    // A fireball passing under the ranger mid-jump counts toward the parachute.
+    const side = Math.sign(fb.x - player.x);
+    if (!hitsPlayer && player.state === 'roof' && player.air && !fb.cleared && fb.side && side !== fb.side &&
+        fb.y > player.y && fb.y < player.y + 24) {
+      fb.cleared = true;
+      cleared++;
+      sparks(fb.x, player.y, 6, 1.2, 5);
+      if (cleared === JUMPS_FOR_CHUTE && !player.hasChute) {
+        player.hasChute = true;
+        speaker.earned();
+        banner = { text: 'PARACHUTE! NOW JUMP OFF', c: CYAN, ticks: 55 };
+      } else if (cleared < JUMPS_FOR_CHUTE) {
+        speaker.cleared();
+      }
+    }
+    fb.side = side;
+
+    if (hitsPlayer) {
+      scorched(fb);
+      fb.gone = true;
+    } else if (onRoof || fb.y >= groundAt(fb.x)) {
+      sparks(fb.x, Math.min(fb.y, onRoof ? ROOF_Y : fb.y), Math.round(5 * r), 1.8, 5);
+      if (onRoof) speaker.poof();
+      fb.gone = true;
+    } else if (fb.x < -20 || fb.x > W + 20) {
+      fb.gone = true;
+    }
+  }
+  fireballs = fireballs.filter(fb => !fb.gone);
+
+  for (const b of bits) {
+    if (b.life !== undefined) {        // sparks and embers: float, fade out
+      b.vy += 0.05;
+      b.x += b.vx;
+      b.y += b.vy;
+      if (--b.life <= 0) b.gone = true;
+      continue;
+    }
+    b.vy += GRAVITY;                   // splat debris: fall and stain the ground
+    b.x += b.vx;
+    b.y += b.vy;
+    const gx = Math.round(b.x);
+    if (gx < 0 || gx >= W) b.gone = true;
+    else if (b.vy > 0 && b.y >= ground[gx]) {
+      if (b.c === MAGENTA) stain(gx, ground[gx], MAGENTA);
+      b.gone = true;
+    }
+  }
+  bits = bits.filter(b => !b.gone);
+  tapped.left = tapped.right = tapped.jump = false;
+}
+
+function drawChute(x, top, opening) {
+  const half = Math.max(2, Math.round(9 * opening)), base = top - 8;
+  for (let dx = -half; dx <= half; dx++) {
+    const h = Math.round(Math.sqrt(Math.max(0, half * half - dx * dx)) * 0.7);
+    for (let j = 0; j <= h; j++) {
+      const c = j === h ? WHITE : (Math.floor((dx + 20) / 3) % 2 ? MAGENTA : CYAN);
+      plot(x + dx, base - j, c);
+    }
+  }
+  line(x - half, base, x - 3, top + 1, WHITE);
+  line(x + half, base, x + 3, top + 1, WHITE);
+  line(x - Math.round(half / 2), base, x - 1, top + 1, WHITE);
+  line(x + Math.round(half / 2), base, x + 1, top + 1, WHITE);
+}
+
+function drawPlayer() {
+  const p = player, top = p.y - 12, flip = p.facing < 0;
+  if (p.state === 'roof') {
+    const teeter = !p.air && Math.abs(p.x - TOWER_X) > ROOF_HALF - 4;
+    const pose = p.air ? 'jump'
+      : p.walking ? (p.age & 2 ? 'walk' : 'stand')
+      : teeter ? (p.age & 4 ? 'wave' : 'flail') : 'stand';
+    if (p.hasChute) rect(p.x - p.facing * 4 - (p.facing > 0 ? 1 : 0), top + 4, 2, 5, WHITE);  // the pack
+    sprite(SPRITES[pose], p.x, top, 0, flip);
+  } else if (p.state === 'falling') {
+    const spin = Math.floor(p.age / 4) % 4;
+    sprite(SPRITES[p.age & 2 ? 'wave' : 'flail'], p.x, top, p.vx > 0 ? spin : (4 - spin) % 4, flip);
+    if (p.burning) for (let i = 0; i < 10; i++) {
+      plot(p.x + (Math.random() - 0.5) * 8, top + Math.random() * 12, flicker());
+    }
+  } else if (p.state === 'chute') {
+    drawChute(Math.round(p.x), Math.round(top), Math.min(1, (p.age + 1) / 4));
+    sprite(SPRITES.hang, p.x, top, 0, flip);
+  } else if (p.state === 'landed') {
+    if (p.age < 8) drawChute(Math.round(p.x + p.age), Math.round(top + p.age * 1.5), 1 - p.age / 10);
+    else rect(p.x + 4, p.y - 2, 12, 2, MAGENTA);       // the chute, folded on the ground
+    sprite(SPRITES[p.age & 4 ? 'wave' : 'stand'], p.x, top, 0, flip);
+  } else {
+    if (p.age < 7) {                   // starburst on impact
+      for (let i = 0; i <= 12; i++) {
+        const a = Math.PI * i / 12, r = 5 + p.age * (i % 2 ? 4 : 2.5);
+        line(p.x + Math.cos(a) * r * 0.5, GROUND_Y - 1 - Math.sin(a) * r * 0.5,
+             p.x + Math.cos(a) * r, GROUND_Y - 1 - Math.sin(a) * r, [WHITE, MAGENTA, CYAN][(i + p.age) % 3]);
+      }
+    }
+    rect(p.x - 3, GROUND_Y - 1, 7, 1, MAGENTA);       // the hat lands on the puddle
+    rect(p.x - 1, GROUND_Y - 2, 3, 1, MAGENTA);
+  }
+}
+
+function drawFireball(fb) {
+  const x = Math.round(fb.x), y = Math.round(fb.y), r = fb.r, n = Math.ceil(r) + 1;
+  for (let dy = -n; dy <= n; dy++) for (let dx = -n; dx <= n; dx++) {
+    const d = dx * dx + dy * dy;
+    if (d <= r * r * 0.3) plot(x + dx, y + dy, WHITE);
+    else if (d <= r * r + 0.5) plot(x + dx, y + dy, MAGENTA);
+    else if (d <= (r + 1.2) * (r + 1.2) && Math.random() < 0.35) plot(x + dx, y + dy, flicker());
+  }
+}
+
+function draw() {
+  frame.set(scenery);
+  for (const t of trees) if (!t.solid) drawTree(t);
+  for (const t of trees) if (t.solid) drawTree(t);
+  for (let x = 0; x < W; x++) plot(x, ground[x], WHITE);
+  for (const [key, c] of stains) {
+    const [x, y] = key.split(',');
+    plot(+x, +y, c);
+  }
+  drawPlayer();
+  for (const fb of fireballs) drawFireball(fb);
+  for (const b of bits) rect(b.x, b.y, b.size, b.size, b.c);
+
+  // Status bar
+  const row1 = STATUS_Y + 3, row2 = STATUS_Y + 12;
+  text('TIME ' + clockText(clock), 8, row1, WHITE);
+  text('LEVEL ' + level + ' FALLS ' + falls, 8, row2, CYAN);
+  text('ABLAZE ' + Math.round(100 * lit / trees.length) + '%', 216, row1, MAGENTA);
+  if (player.hasChute) text('CHUTE READY', 216, row2, player.age & 4 ? WHITE : CYAN);
+  else text('CHUTE ' + Math.min(cleared, JUMPS_FOR_CHUTE) + '/' + JUMPS_FOR_CHUTE, 216, row2, CYAN);
+  for (let i = 0; i < MAP_W; i++) plot(MAP_X + i, mapPoint(0, ground[Math.floor(i * W / MAP_W)])[1], CYAN);
+  for (const t of trees) {
+    const [tx, ty] = mapPoint(t.x, t.base - t.h);
+    const state = t.litAt === null ? CYAN : clock - t.litAt < BURN_TICKS ? flicker() : null;
+    if (state !== null) plot(tx, ty, state);
+  }
+  for (const fb of fireballs) plot(...mapPoint(fb.x, fb.y), WHITE);
+  const [mx, my] = mapPoint(player.x, player.y - 6);
+  rect(mx, my - 1, 2, 2, player.state === 'dead' ? MAGENTA : WHITE);
+
+  if (!started) {
+    centered(isTouch ? '< > WALK   TAP JUMP' : '< > WALK   SPACE JUMP', 80, WHITE);
+    centered('JUMP 3 FIREBALLS FOR A CHUTE', 96, CYAN);
+  } else if (player.state === 'dead' && player.age > RESTART_DELAY) {
+    centered(isTouch ? 'TAP JUMP' : 'PRESS SPACE', 92, WHITE);
+  } else if (banner) {
+    centered(banner.text, 92, banner.c);
+  }
+
+  for (let i = 0; i < frame.length; i++) pixels[i] = CGA[frame[i]];
+  ctx.putImageData(image, 0, 0);
+}
+
+let last = performance.now(), owed = 0;
+function loop(now) {
+  owed = Math.min(owed + now - last, TICK * 4);       // don't race to catch up after a pause
+  last = now;
+  let ticked = false;
+  while (owed >= TICK) { tick(); owed -= TICK; ticked = true; }
+  if (ticked) draw();
+  requestAnimationFrame(loop);
+}
+respawn();
+draw();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
