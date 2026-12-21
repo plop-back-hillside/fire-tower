@@ -142,6 +142,8 @@ const AID_EVERY = [10, 15], AID_LASTS = 14, DRUM_DROP_EVERY = [16, 22], DRUM_STO
 // A radio every 10-20 s: pick it up and an air tanker water-bombs a quarter of the burning trees.
 const RADIO_EVERY = [10, 20], DOUSE_SHARE = 0.25, PLANE_SPEED = 3.2, PLANE_Y = 20;
 // The shotgun: ten shells a level, seven pellets a shot. Every second pellet that lands costs a heart.
+// Ammo comes by parachute, but only once the ranger is down to three shells or fewer.
+const AMMO_LOW = 3, AMMO_DELAY = [3, 6], AMMO_GIVES = 6;
 const SHELLS = 10, PELLETS = 7, PELLET_SPEED = 6, PELLET_LIFE = 12, SPREAD = 0.16, GUN_COOLDOWN = 10, GUN_TICKS = 5;
 const BLAZE_TICKS = 18, INVULNERABLE_TICKS = 45;
 const TOWER_FIRE_GROWTH = 0.0006;      // per tick: a fresh fire takes over a minute to reach full size
@@ -224,7 +226,8 @@ const FONT = {
   V:'hhhhha4', W:'hhhllla', X:'hha4ahh', Y:'hhha444', Z:'v1248gv',
   0:'ehjlphe', 1:'4c4444e', 2:'eh1248v', 3:'v2421he', 4:'26aiv22', 5:'vgu11he', 6:'68guhhe',
   7:'v124888', 8:'ehhehhe', 9:'ehhf12c', '<':'048v840', '>':'042v240', ':':'0cc0cc0',
-  '%':'pq248bj', '!':'4444404', '/':'11248gg', '+':'044v440', '-':'000v000', '^':'4ah0000'
+  '%':'pq248bj', '!':'4444404', '/':'11248gg', '+':'044v440', '-':'000v000', '^':'4ah0000',
+  '.':'0000004', ',':'0000048', "'":'4480000', '?':'eh12404'
 };
 function text(str, x, y, c) {
   for (const ch of str) {
@@ -774,6 +777,7 @@ const speaker = {
     apu.sfx('sfxNoise', [...decay(0.25, 0.22, 1, 10, 0.02), [0, 0.16], [0.95, 0.015, 0.6], [0, 0.06], [0.95, 0.02, 0.6]], 3);
     apu.sfx('sfxPulse', sweep(160, 45, 0.1, 0.9, 5), 3, { duty: 0.5 });
   },
+  reload() { apu.sfx('sfxNoise', [[0.95, 0.02, 0.6], [0, 0.07], [0.9, 0.02, 0.6], [0, 0.12], [0.95, 0.015, 0.5], [0, 0.05], [0.95, 0.02, 0.6]], 2, { short: true }); },
   click() { apu.sfx('sfxNoise', [[0.95, 0.012, 0.5]], 1, { short: true }); },
   radio() {
     apu.sfx('sfxNoise', decay(0.9, 0.12, 0.5, 4, 0.7), 2);
@@ -1121,7 +1125,7 @@ document.addEventListener('visibilitychange', () => {
 
 // ---------------------------------------------------------------- game
 let player, bits, fireballs, clock, lit, igniteOrder, cleared, banner, towerFires, truck, animals, spawned, rings;
-let drums, drops, blasts, shake = 0, nextAid, nextDrum, nextRadio, plane, pellets, fireFront, shotId = 0;
+let drums, drops, blasts, shake = 0, nextAid, nextDrum, nextRadio, nextAmmo = null, plane, pellets, fireFront, shotId = 0;
 // What has hurt the ranger, for tuning: 'animal', 'fire' or 'blast'; deaths by what came last.
 const harm = {};
 let lastHarm = { src: 'fall', at: -999 };
@@ -1134,7 +1138,7 @@ const ALIVE = ['roof', 'ground', 'falling', 'chute', 'ladder'];
 
 function respawn() {
   player = { state: 'roof', x: TOWER_X, y: ROOF_Y, vx: 0, vy: 0, kx: 0, air: false, jumps: 0, heel: 0,
-             blaze: 0, invulnerable: 0, burns: 0, hasChute: true, chuteArmed: false, exploded: false,
+             blaze: 0, invulnerable: 0, burns: 0, hasChute: true, chuteArmed: false, exploded: false, beenDown: false,
              facing: 1, walking: false, age: 0, ladderT: 0, slash: 0, slashCooldown: 0, slashHit: [],
              stab: 'side', duck: false, lift: 0, liftDir: 0, shells: SHELLS };
   bits = [];
@@ -1151,15 +1155,15 @@ function respawn() {
   nextAid = secs(AID_EVERY);
   nextDrum = secs(DRUM_DROP_EVERY);
   nextRadio = secs(RADIO_EVERY);
+  nextAmmo = null;
   plane = null;
   pellets = [];
   fireFront = 0;
   clock = 0;
   lit = 0;
   cleared = 0;
-  let intro = LEVEL_INTROS[level] ? 'LEVEL ' + level + ' - ' + LEVEL_INTROS[level] : 'LEVEL ' + level;
-  if (level % 3 === 0) intro += ' + SASQUATCH';
-  banner = level > 1 ? { text: intro, c: WHITE, ticks: 55 } : null;
+  banner = { text: 'LEVEL ' + level + (LEVEL_INTROS[level] ? ' - ' + LEVEL_INTROS[level] : ''), c: WHITE, ticks: 90,
+             sub: levelName(), sub2: level % 3 === 0 ? 'AND THE SASQUATCH TAKES THE LADDER' : null };
   for (const t of trees) t.litAt = null;
   // The fire starts at the far edges and closes in on the tower, roughly.
   igniteOrder = trees.map(t => ({ t, d: Math.abs(t.x - TOWER_X) + Math.random() * 70 }))
@@ -1231,6 +1235,12 @@ function grabLadder(y) {
   p.jumps = 0;
   speaker.land();
 }
+// On the ground, the first time each level: not safe, just down.
+function reachedGround() {
+  if (truck) banner = { text: 'RUN TO THE TRUCK!', c: WHITE, ticks: 40 };
+  else if (!player.beenDown) banner = { text: "GO BACK UP IF YOU NEED TO", c: CYAN, ticks: 55 };
+  player.beenDown = true;
+}
 function openChute() {
   const p = player;
   p.state = 'chute';
@@ -1262,8 +1272,7 @@ function hit(dir, src = 'fire') {
   p.invulnerable = INVULNERABLE_TICKS;
   speaker.sizzle();
   sparks(p.x, p.y - 8, 20, 2.5, 6);
-  if (p.state === 'chute') {           // the canopy goes up in flames
-    p.hasChute = false;
+  if (p.state === 'chute') {           // the canopy goes up in flames: pull a fresh one
     p.chuteArmed = false;
     sparks(p.x, p.y - 24, 25, 2, 8);
     startFalling(dir * 0.8);
@@ -1352,8 +1361,7 @@ function struck(dir, power) {
     p.kx = dir * power;
     p.jumps = 2;
     if (++p.burns >= MAX_BURNS) explode();          // claws and teeth cost a heart as well as the shove
-  } else if (p.state === 'chute') {    // the canopy is torn away
-    p.hasChute = false;
+  } else if (p.state === 'chute') {    // the canopy is torn away: pull a fresh one
     p.chuteArmed = false;
     startFalling(dir);
     p.vy = 0;
@@ -1379,7 +1387,7 @@ const SPECIES = {
   marmot:    { name: 'THE MARMOT', hearts: 3, walk: 1.5, climb: 1.2, roof: 1.3, attack: 'swipe', reach: 7, windup: 2, cool: 7, power: 2.5, hops: true, sound: 'squeak', climbs: true, color: TAN },
   moose:     { name: 'THE MOOSE', hearts: 12, walk: 0.7, climb: 0.35, roof: 0.5, attack: 'charge', windup: 12, cool: 40, power: 5, knock: 0.4, fireproof: true, sound: 'bellow', color: BROWN },
   lion:      { name: 'THE MOUNTAIN LION', hearts: 7, walk: 1.5, climb: 1.0, roof: 0.8, attack: 'lunge', keep: 28, windup: 10, cool: 26, power: 6, leap: 2.7, sound: 'scream', climbs: true, color: TAN },
-  sasquatch: { name: 'SASQUATCH', hearts: 20, walk: 0.7, climb: 0.4, roof: 0.5, attack: 'swipe', reach: 11, windup: 8, cool: 30, power: 7, knock: 0.4, psychic: true, upright: true, sound: 'roar', climbs: true, color: RUST },
+  sasquatch: { name: 'SASQUATCH', hearts: 20, walk: 0.7, climb: 0.4, roof: 0.5, attack: 'swipe', reach: 11, windup: 8, cool: 30, power: 7, knock: 0.4, psychic: true, upright: true, ladder: true, sound: 'roar', climbs: true, color: RUST },
   eagle:     { name: 'THE EAGLE', hearts: EAGLE_HEARTS, color: WHITE }
 };
 // Who comes on each level, and how many seconds in: the level's new animal,
@@ -1399,6 +1407,22 @@ const LEVEL_INTROS = { 2: 'WATCH THE SKIES', 3: 'A BEAR IS COMING', 4: 'WOLVERIN
 let rosterFor = { level: 0, list: [] };
 const UNLOCKS = { eagle: 2, bear: 3, wolverine: 4, wolf: 5, snake: 6, marmot: 7, moose: 8, lion: 9 };
 const sasquatchLevel = () => level % 3 === 0;
+// Each level's name, in the manner of a certain gonzo journalist.
+const LEVEL_NAMES = {
+  1: 'FEAR AND LOATHING ON THE FIRE TOWER',
+  2: 'THE EAGLE HAS SEEN TOO MUCH AND WANTS BLOOD',
+  3: 'NO SANE BEAR CLIMBS A BURNING TOWER',
+  4: 'THE WOLVERINE IS A SAVAGE LITTLE TRUTH',
+  5: 'WOLVES BELOW, FIRE ABOVE, NO WAY OUT',
+  6: "WE CAN'T STOP HERE. THIS IS SNAKE COUNTRY",
+  7: 'THE MARMOTS HAVE GONE FULL GONZO',
+  8: 'A MOOSE ON FIRE IS NEVER A GOOD SIGN',
+  9: 'THE LION CAN SMELL THE FEAR ON YOU',
+  10: 'THE WHOLE STINKING FOREST WANTS YOU DEAD'
+};
+const LATER_NAMES = ['BUY THE TICKET, RIDE THE FIRE', 'TOO HOT TO LIVE, TOO STUBBORN TO DIE',
+  'THE SMOKE HAS OPINIONS ABOUT YOU', 'NOTHING OUT HERE IS ON YOUR SIDE', 'ONE MORE NIGHT IN THE BURNING MACHINE'];
+const levelName = () => LEVEL_NAMES[level] || LATER_NAMES[(level - 11) % LATER_NAMES.length];
 function roster() {
   // Chosen once per level, kept through retries. Twice as many animals as before:
   // half of them the level's new animal, the rest anything met so far, all at random
@@ -1601,12 +1625,12 @@ function updateBeast(a) {
           a.cool = S.cool || 20;
         }
       }
-      const target = TOWER_X + a.side * 21;
+      const target = S.ladder ? TOWER_X : TOWER_X + a.side * 21;      // the sasquatch takes the ladder; the rest, a leg
       if (S.climbs && free && Math.abs(target - a.x) > 0.5) step(Math.sign(target - a.x), Math.min(S.walk, Math.abs(target - a.x)));
       if (S.climbs && free && Math.abs(a.x - target) <= 0.5) {
         a.state = 'climb';
         a.d = 0;
-        a.path = bearPath(a.side);
+        a.path = S.ladder ? [{ x: TOWER_X, y: groundAt(TOWER_X) }, { x: TOWER_X, y: ROOF_Y }] : bearPath(a.side);
       }
     }
     a.x += a.kx;
@@ -2025,7 +2049,7 @@ function dropSupply(kind) {
   const roof = player.state === 'roof' ? Math.random() < 0.65 : Math.random() < 0.3;
   const x = roof ? TOWER_X + (Math.random() * 2 - 1) * (ROOF_HALF - 4) : 30 + Math.random() * (W - 60);
   drops.push({ kind, x, y: -6, vy: 0, chute: true, t: 0, landed: false, life: AID_LASTS * TICKS_PER_SEC, lit: false });
-  if (kind === 'aid' || kind === 'radio') speaker.whistle(kind === 'aid' ? 1568 : 1175);
+  if (kind !== 'drum') speaker.whistle(kind === 'aid' ? 1568 : kind === 'ammo' ? 880 : 1175);
 }
 function burnChute(s) {
   if (!s.chute) return;
@@ -2062,6 +2086,13 @@ function updateDrops() {
         s.landed = true;
         s.chute = false;
       }
+    }
+    if (s.kind === 'ammo' && !s.gone && ALIVE.includes(p.state) && overlaps(aidBox(s), playerBox())) {
+      s.gone = true;
+      const got = Math.min(SHELLS, p.shells + AMMO_GIVES) - p.shells;
+      p.shells += got;
+      speaker.reload();
+      banner = { text: '+' + got + ' SHELLS', c: YELLOW, ticks: 30 };
     }
     if (s.kind === 'radio' && !s.gone && ALIVE.includes(p.state) && overlaps(aidBox(s), playerBox())) {
       s.gone = true;
@@ -2232,7 +2263,7 @@ function tick() {
   const up = keyHeld.up || touchHeld.up || tapped.up;
   const down = keyHeld.down || touchHeld.down || tapped.down;
   if (move || tapped.jump) started = true;
-  if (banner && --banner.ticks <= 0) banner = null;
+  if (banner && started && --banner.ticks <= 0) banner = null;
   if (tapped.music) music.toggle();
   // The level's song plays while the ranger is in it, a little faster each level.
   if (music.on && started && ALIVE.includes(p.state) && music.name !== levelSong() && apu.ctx) {
@@ -2321,6 +2352,7 @@ function tick() {
     } else if (p.y >= groundAt(TOWER_X)) {
       p.y = groundAt(TOWER_X);
       p.state = 'ground';
+      reachedGround();
     } else if (tapped.chute && p.hasChute) {
       openChute();
     } else if (tapped.jump) {
@@ -2364,11 +2396,9 @@ function tick() {
       p.age = 0;
       p.air = false;
       p.vy = p.vx = 0;
-      p.hasChute = false;
       p.jumps = 0;
       speaker.land();
-      banner = truck ? { text: 'RUN TO THE TRUCK!', c: WHITE, ticks: 40 }
-                     : { text: 'SAFE! WAIT FOR THE TRUCK', c: CYAN, ticks: 50 };
+      reachedGround();
     }
   } else if (p.state === 'escaped') {
     if (p.age >= ESCAPED_TICKS) {
@@ -2388,6 +2418,10 @@ function tick() {
       if (!drops.some(s => s.kind === 'aid')) dropSupply('aid');
       nextAid = secs(AID_EVERY);
     }
+    if (p.shells <= AMMO_LOW && !drops.some(s => s.kind === 'ammo')) {
+      if (nextAmmo === null) nextAmmo = secs(AMMO_DELAY);
+      else if (--nextAmmo <= 0) { dropSupply('ammo'); nextAmmo = null; }
+    } else if (p.shells > AMMO_LOW) nextAmmo = null;
     if (--nextRadio <= 0) {
       if (!plane && !drops.some(s => s.kind === 'radio')) dropSupply('radio');
       nextRadio = secs(RADIO_EVERY);
@@ -2604,6 +2638,15 @@ function drawPellets() {
   }
 }
 
+function drawAmmo(x, y) {                                  // an olive ammo box with a shell stencilled on it
+  rect(x - 3, y - 5, 7, 5, DGREEN);
+  line(x - 3, y - 5, x + 3, y - 5, GREEN);
+  rect(x - 1, y - 4, 1, 2, RED);
+  plot(x - 1, y - 2, YELLOW);
+  rect(x + 1, y - 4, 1, 2, RED);
+  plot(x + 1, y - 2, YELLOW);
+}
+
 function drawRadio(x, y, blink) {
   rect(x - 2, y - 6, 4, 6, DGREY);
   rect(x - 1, y - 5, 2, 2, GREY);                         // speaker grille
@@ -2784,12 +2827,13 @@ function drawDrum(d) {
 function drawDrop(s) {
   const x = Math.round(s.x), y = Math.round(s.y);
   if (s.chute) {
-    for (let i = -5; i <= 5; i++) plot(x + i, y - 13 + (Math.abs(i) > 3 ? 1 : 0), Math.floor((i + 5) / 2) % 2 ? WHITE : (s.kind === 'aid' ? RED : s.kind === 'radio' ? BLUE : ORANGE));
+    for (let i = -5; i <= 5; i++) plot(x + i, y - 13 + (Math.abs(i) > 3 ? 1 : 0), Math.floor((i + 5) / 2) % 2 ? WHITE : (s.kind === 'aid' ? RED : s.kind === 'radio' ? BLUE : s.kind === 'ammo' ? GREEN : ORANGE));
     for (let i = -4; i <= 4; i++) plot(x + i, y - 14, WHITE);
     line(x - 5, y - 12, x - 2, y - 6, LGREY);
     line(x + 5, y - 12, x + 2, y - 6, LGREY);
   }
   if (s.kind === 'drum') { drawDrum({ x: s.x, y: s.y, fuse: s.lit ? 15 : 0, spin: 0 }); return; }
+  if (s.kind === 'ammo') { if (!(s.landed && s.life < 4 * TICKS_PER_SEC && s.t & 2)) drawAmmo(x, y); return; }
   if (s.kind === 'radio') { if (!(s.landed && s.life < 4 * TICKS_PER_SEC && s.t & 2)) drawRadio(x, y, s.t & 4); return; }
   if (s.landed && s.life < 4 * TICKS_PER_SEC && s.t & 2) return;   // blinks before it's gone
   rect(x - 3, y - 5, 7, 5, WHITE);
@@ -2865,8 +2909,7 @@ function draw() {
     rect(sx, row2 + 4, 2, 2, full ? YELLOW : GREY);
   }
   text('ABLAZE ' + Math.round(100 * lit / trees.length) + '%', 216, row1, ORANGE);
-  if (p.hasChute) text('CHUTE READY', 216, row2, p.age & 4 ? WHITE : CYAN);
-  else text('CHUTE ' + Math.min(cleared, JUMPS_FOR_CHUTE) + '/' + JUMPS_FOR_CHUTE, 216, row2, CYAN);
+  text('CHUTES: ALWAYS', 216, row2, CYAN);
   for (let i = 0; i < MAP_W; i++) plot(MAP_X + i, mapPoint(0, ground[Math.floor(i * W / MAP_W)])[1], GREEN);
   for (const t of trees) {
     const [tx, ty] = mapPoint(t.x, t.base - t.h);
@@ -2883,10 +2926,11 @@ function draw() {
   rect(mx, my - 1, 2, 2, p.state === 'dead' ? RED : WHITE);
 
   if (!started) {
+    centered(levelName(), 50, YELLOW);
     centered(isTouch ? '< > WALK  V DUCK  JUMP X2  SHOOT' : '< > WALK  V DUCK  SPACE JUMP X2', 66, WHITE);
     centered(isTouch ? 'HOLD ^ OR V TO AIM  10 SHELLS A LEVEL' : 'X SHOOT  HOLD ^ OR V TO AIM  10 SHELLS', 80, WHITE);
-    centered(isTouch ? 'CHUTE ANY TIME IN THE AIR' : 'P PULLS THE CHUTE ANY TIME IN THE AIR', 96, CYAN);
-    centered('LADDER DOWN, THEN WAIT FOR THE TRUCK', 110, CYAN);
+    centered(isTouch ? 'CHUTE ANY TIME IN THE AIR, AS OFTEN AS YOU LIKE' : 'P PULLS A CHUTE ANY TIME IN THE AIR', 96, CYAN);
+    centered('UP AND DOWN THE LADDER TILL THE TRUCK COMES', 110, CYAN);
     centered('KICK FUEL DRUMS. SHOOT OR BURN THEM TO BLOW', 124, ORANGE);
     centered('FIRST AID HEALS. RADIO CALLS A WATER PLANE', 138, PINK);
     centered(isTouch ? 'TAP THE NOTE FOR MUSIC ON/OFF' : 'M MUSIC ON/OFF', 152, YELLOW);
@@ -2895,7 +2939,9 @@ function draw() {
   } else if (p.state === 'falling' && p.hasChute && p.age > 2) {
     centered(isTouch ? 'PULL! TAP CHUTE' : 'PULL! PRESS P', 92, p.age & 2 ? WHITE : RED);
   } else if (banner) {
-    centered(banner.text, 92, banner.c);
+    centered(banner.text, banner.sub ? 80 : 92, banner.c);
+    if (banner.sub) centered(banner.sub, 94, YELLOW);
+    if (banner.sub2) centered(banner.sub2, 108, PINK);
   }
 
   if (chuteShown !== p.hasChute) {     // dim the touch CHUTE button until there is one
