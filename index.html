@@ -131,7 +131,13 @@ const MAX_FIREBALL_LEVEL = 4;          // ...and no more after that
 const JUMPS_FOR_CHUTE = 3;
 const CHUTE_SINK = 1.3, CHUTE_STEER = 1.3;
 
-const MAX_BURNS = 3;                   // the third full-body blaze is fatal
+const MAX_BURNS = 4;                   // hearts: losing the fourth is fatal
+// Fuel drums: kick or slash them about; fire lights the fuse, and the blast
+// flings everything near it, lights the drums around it and sprays burning fuel.
+const DRUM_FUSE = 36, DRUM_BLAST = 26, DRUM_HIT_SPEED = 1.6, MAX_DRUMS = 8;
+const DRUM_KICK = 2.2, DRUM_SLASH = 3.2;
+// Supplies come down by parachute: a first-aid kit every 10-15 s, fuel drums when they run low.
+const AID_EVERY = [10, 15], AID_LASTS = 14, DRUM_DROP_EVERY = [16, 22], DRUM_STOCK = 4;
 const BLAZE_TICKS = 18, INVULNERABLE_TICKS = 45;
 const TOWER_FIRE_GROWTH = 0.0006;      // per tick: a fresh fire takes over a minute to reach full size
 const TOWER_FIRE_SPREAD = 0.0012;      // per tick, once a fire is half grown
@@ -755,6 +761,8 @@ const speaker = {
   whistle(freq) { apu.sfx('sfxPulse', [[freq, 0.12, 0.7]], 2, { duty: 0.5 }); },  // refreshed every tick while falling
   sizzle() { apu.sfx('sfxNoise', Array.from({ length: 30 }, () => [0.5 + Math.random() * 0.5, 0.011, 0.7]), 2, { short: Math.random() < 0.5 }); },
   fanfare() { music.jingle('escape'); },
+  fuse() { apu.sfx('sfxNoise', Array.from({ length: 14 }, (_, i) => [0.9, 0.012, 0.5 - i * 0.03]), 1, { short: true }); },
+  heal() { apu.sfx('sfxPulse', [659, 784, 988, 1319, 1568].map((f, i) => [f, i === 4 ? 0.2 : 0.05, 0.8]), 2, { duty: 0.5 }); },
   boom() {
     apu.sfx('sfxNoise', decay(0.35, 1.0, 1, 20, 0.012), 3);
     apu.sfx('sfxPulse', jitter(40, 110, 30, 0.02, 0.8), 3, { duty: 0.125 });
@@ -1008,6 +1016,7 @@ document.addEventListener('visibilitychange', () => {
 
 // ---------------------------------------------------------------- game
 let player, bits, fireballs, clock, lit, igniteOrder, cleared, banner, towerFires, truck, animals, spawned, rings;
+let drums, drops, blasts, shake = 0, nextAid, nextDrum;
 let level = 1, falls = 0, started = false;
 const stains = new Map();              // "x,y" -> colour; stays between lives
 const levelScale = () => Math.pow(LEVEL_STEP, Math.min(level, MAX_FIREBALL_LEVEL) - 1);
@@ -1026,6 +1035,12 @@ function respawn() {
   animals = [];
   spawned = 0;
   rings = [];
+  // Two drums on the roof and a few round the foot of the tower to start with.
+  drums = [TOWER_X - 15, TOWER_X + 15, 112, 214, 58, 266].map((x, i) => newDrum(x, i < 2 ? ROOF_Y : groundAt(x)));
+  drops = [];
+  blasts = [];
+  nextAid = secs(AID_EVERY);
+  nextDrum = secs(DRUM_DROP_EVERY);
   clock = 0;
   lit = 0;
   cleared = 0;
@@ -1658,6 +1673,201 @@ function updateAnimals() {
   animals = animals.filter(a => !a.dead);
 }
 
+// ---------------------------------------------------------------- fuel drums and supply drops
+const secs = ([lo, hi]) => Math.round((lo + Math.random() * (hi - lo)) * TICKS_PER_SEC);
+const newDrum = (x, y) => ({ x, y, vx: 0, vy: 0, fuse: 0, spin: 0, hitCool: 0 });
+const drumBox = d => ({ x0: d.x - 2, x1: d.x + 2, y0: d.y - 7, y1: d.y - 1 });
+const overRoof = x => Math.abs(x - TOWER_X) <= ROOF_HALF;
+// The floor under something at x that was at height y a moment ago: the roof if it was above it.
+const floorUnder = (x, y) => (overRoof(x) && y <= ROOF_Y + 0.5 ? ROOF_Y : groundAt(x));
+
+function lightDrum(d, fuse = DRUM_FUSE) {
+  if (d.fuse > 0 && d.fuse <= fuse) return;
+  if (!d.fuse) speaker.fuse();
+  d.fuse = fuse;
+}
+
+function blowUp(d) {
+  d.gone = true;
+  const cx = d.x, cy = d.y - 4;
+  blasts.push({ x: cx, y: cy, t: 0 });
+  shake = 6;
+  speaker.boom();
+  for (let i = 0; i < 40; i++) {                      // fire and flying scraps of drum
+    const a = Math.random() * Math.PI * 2, v = 0.5 + Math.random() * 3.5;
+    bits.push({ x: cx, y: cy, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 1.5,
+                c: i % 4 ? flicker() : PALEY, size: i % 5 ? 1 : 2, life: 5 + Math.floor(Math.random() * 10) });
+  }
+  for (let i = 0; i < 6; i++) bits.push({ x: cx, y: cy, vx: (Math.random() - 0.5) * 5, vy: -2 - Math.random() * 3, c: i % 2 ? RED : GREY, size: 1 });
+  const near = (x, y, r) => Math.hypot(x - cx, y - cy) < r;
+  const away = x => Math.sign(x - cx) || (Math.random() < 0.5 ? -1 : 1);
+
+  for (const a of animals) {                          // flung and burned; even the moose feels it
+    if (a.dead || !near(a.x, a.y - 5, DRUM_BLAST)) continue;
+    const dir = away(a.x);
+    a.invulnerable = 0;
+    hurtAnimal(a, dir, !SPECIES[a.kind].fireproof);
+    if (a.dead) continue;
+    if (['roof', 'charge', 'leap'].includes(a.state)) {
+      a.state = 'fall';
+      a.vx = dir * 2.5;
+      a.vy = -3.5;
+    } else if (a.state === 'enter') {
+      a.kx = dir * 5;
+    }
+  }
+  const p = player;                                    // the ranger had better not be standing next to it
+  if (ALIVE.includes(p.state) && near(p.x, p.y - 6, DRUM_BLAST * 1.3)) {
+    const dir = away(p.x);
+    if (near(p.x, p.y - 6, DRUM_BLAST * 0.7)) hit(dir);
+    if (p.state === 'roof' || p.state === 'ground') {
+      p.air = true;
+      p.vy = -3.2;
+      p.kx = dir * 2.2;
+      p.jumps = 2;
+    }
+  }
+  for (const o of drums) {                            // the chain reaction
+    if (o.gone) continue;
+    const dist = Math.hypot(o.x - cx, o.y - 4 - cy);
+    if (dist > DRUM_BLAST * 1.2) continue;
+    o.vx += away(o.x) * (2 + Math.random());
+    o.vy = -2.5 - Math.random() * 1.5;
+    lightDrum(o, 5 + Math.round(dist / 3 + Math.random() * 5));
+  }
+  for (const fb of fireballs) {                       // fireballs caught in it are blown away from the ranger
+    if (!near(fb.x, fb.y, DRUM_BLAST)) continue;
+    fb.vx = away(fb.x) * 2.2;
+    fb.vy = -2;
+    fb.spray = fb.cleared = true;
+  }
+  for (const s of drops) if (s.chute && near(s.x, s.y - 10, DRUM_BLAST)) burnChute(s);
+  for (let i = 0; i < 4; i++) {                       // blazing fuel: burns animals and the tower, not the ranger
+    fireballs.push({ x: cx, y: cy - 2, vx: (Math.random() - 0.5) * 3.6, vy: -2 - Math.random() * 1.6,
+                     g: FIREBALL_GRAVITY * 1.5, r: 1.5, side: 0, spray: true, cleared: true });
+  }
+  if (d.y <= ROOF_Y && overRoof(d.x)) {
+    if (Math.random() < 0.6) addTowerFire(d.x, ROOF_Y - 1, true);
+  } else {
+    for (let i = -5; i <= 5; i++) if (Math.random() < 0.7) stain(cx + i, groundAt(cx + i), i % 2 ? BLACK : DGREY);
+  }
+}
+
+function updateDrums() {
+  const p = player;
+  for (const d of drums) {
+    if (d.gone) continue;
+    if (d.fuse > 0) {
+      if (--d.fuse === 0) { blowUp(d); continue; }
+      if (d.fuse % 2) sparks(d.x + 1, d.y - 8, 1, 0.8, 3);
+    }
+    if (d.hitCool > 0) d.hitCool--;
+    const was = d.y;
+    d.vy += GRAVITY * 0.8;
+    d.x += d.vx;
+    d.y += d.vy;
+    const floor = floorUnder(d.x, was);
+    if (d.y >= floor) {
+      const impact = d.vy;
+      d.y = floor;
+      if (impact > 4 && d.fuse > 0) d.fuse = 1;      // a burning drum dropped from the roof goes off when it lands
+      if (impact > 2.5) { d.vy = -impact * 0.3; speaker.land(); } else d.vy = 0;
+      d.vx *= 0.92;                                    // rolling friction
+      if (Math.abs(d.vx) < 0.05) d.vx = 0;
+    }
+    d.spin += d.vx;
+    if (d.x < -10 || d.x > W + 10) { d.gone = true; continue; }
+    const box = drumBox(d), grounded = d.y === floor;
+
+    // A drum moving fast enough bowls animals over; slow animals shove still ones along.
+    for (const a of animals) {
+      if (a.dead || !overlaps(box, animalBox(a))) continue;
+      if (Math.hypot(d.vx, d.vy) > DRUM_HIT_SPEED && d.hitCool <= 0) {
+        hurtAnimal(a, Math.sign(d.vx) || Math.sign(a.x - d.x) || 1, false);
+        d.vx = -d.vx * 0.4;
+        d.vy = Math.min(d.vy, -1);
+        d.hitCool = 8;
+      } else if (grounded && a.moving && (a.state === 'roof' || a.state === 'enter' || a.state === 'charge')) {
+        d.vx = a.facing * (a.state === 'charge' ? 3.4 : 1);
+        d.hitCool = 10;
+      }
+      // Burning beasts and the moose's antlers light it.
+      if (a.blaze > 0 || (a.kind === 'moose' && overlaps(box, antlerBox(a)))) lightDrum(d);
+    }
+    // Walking into a drum kicks it.
+    if (grounded && ALIVE.includes(p.state) && !p.air && p.walking && Math.abs(p.y - d.y) < 3 &&
+        Math.abs(p.x - d.x) < 5 && Math.sign(d.x - p.x) === p.facing && Math.abs(d.vx) < DRUM_KICK) {
+      d.vx = p.facing * DRUM_KICK;
+      d.hitCool = 0;
+      speaker.thud();
+    }
+    if (p.blaze > 0 && ALIVE.includes(p.state) && overlaps(box, playerBox())) lightDrum(d);
+    for (const f of towerFires) {
+      const { w, h } = fireSize(f);
+      if (overlaps(box, { x0: f.x - w, x1: f.x + w, y0: f.y - h, y1: f.y })) { lightDrum(d); break; }
+    }
+    if (grounded && !overRoof(d.x) && Math.random() < 0.02) {
+      for (const t of trees) if (treeBurning(t) && Math.abs(t.x - d.x) < t.h * 0.22) { lightDrum(d); break; }
+    }
+  }
+  drums = drums.filter(d => !d.gone);
+}
+
+function dropSupply(kind) {
+  const roof = player.state === 'roof' ? Math.random() < 0.65 : Math.random() < 0.3;
+  const x = roof ? TOWER_X + (Math.random() * 2 - 1) * (ROOF_HALF - 4) : 30 + Math.random() * (W - 60);
+  drops.push({ kind, x, y: -6, vy: 0, chute: true, t: 0, landed: false, life: AID_LASTS * TICKS_PER_SEC, lit: false });
+  if (kind === 'aid') speaker.whistle(1568);
+}
+function burnChute(s) {
+  if (!s.chute) return;
+  s.chute = false;
+  s.vy = 0;
+  sparks(s.x, s.y - 12, 10, 1.2, 5);
+  if (s.kind === 'drum') s.lit = true;
+}
+const aidBox = s => ({ x0: s.x - 3, x1: s.x + 3, y0: s.y - 5, y1: s.y });
+
+function updateDrops() {
+  const p = player;
+  for (const s of drops) {
+    s.t++;
+    const was = s.y;
+    if (s.landed) {
+      if (--s.life <= 0) s.gone = true;
+    } else if (s.chute) {
+      s.y += 0.55;
+      s.x += Math.sin(s.t / 11) * 0.3;
+    } else {
+      s.vy += GRAVITY * 0.8;
+      s.y += s.vy;
+    }
+    if (!s.landed && s.y >= floorUnder(s.x, was)) {
+      s.y = floorUnder(s.x, was);
+      if (s.kind === 'drum') {
+        s.gone = true;
+        const d = newDrum(s.x, s.y);
+        if (s.lit) d.fuse = s.chute ? DRUM_FUSE : 1;   // a burning drum that fell free goes off at once
+        if (drums.length < MAX_DRUMS) drums.push(d);
+        speaker.land();
+      } else {
+        s.landed = true;
+        s.chute = false;
+      }
+    }
+    // The ranger grabs a first-aid kit by touching it, even in midair, unless already at full hearts.
+    if (s.kind === 'aid' && !s.gone && ALIVE.includes(p.state) && p.burns > 0 && overlaps(aidBox(s), playerBox())) {
+      s.gone = true;
+      p.burns--;
+      speaker.heal();
+      sparks(s.x, s.y - 3, 12, 1.2, 6);
+      banner = { text: '+1 HEART', c: PINK, ticks: 30 };
+    }
+    if (s.x < -10 || s.x > W + 10) s.gone = true;
+  }
+  drops = drops.filter(s => !s.gone);
+}
+
 // ---------------------------------------------------------------- the knife
 // Standing: a level slash in front. Ducking: the same, low, for snakes and marmots.
 // In midair: down (or knife with down held) stabs under the boots and bounces off
@@ -1699,6 +1909,22 @@ function updateKnife(up, down) {
       p.vy = -POGO_SPEED;
       p.jumps = 1;
     }
+  }
+  for (const d of drums) {                             // a drum takes a whack: a lit one becomes a bomb to throw
+    if (p.slashHit.includes(d) || !overlaps(box, drumBox(d))) continue;
+    p.slashHit.push(d);
+    if (p.stab === 'down') {
+      d.vx += (Math.sign(d.x - p.x) || p.facing) * 1.2;
+      if (p.state !== 'chute') { p.vy = -POGO_SPEED; p.jumps = 1; }
+    } else if (p.stab === 'up') {
+      d.vy = -3.4;
+      d.vx = p.facing * 0.8;
+    } else {
+      d.vx = p.facing * DRUM_SLASH;
+      d.vy = -1.4;
+    }
+    d.hitCool = 0;
+    speaker.thud();
   }
 }
 
@@ -1898,6 +2124,21 @@ function tick() {
   updateKnife(up, down);
   updateAnimals();
   updateRings();
+  if (started && alive) {
+    if (--nextAid <= 0) {
+      if (!drops.some(s => s.kind === 'aid')) dropSupply('aid');
+      nextAid = secs(AID_EVERY);
+    }
+    if (--nextDrum <= 0) {
+      if (drums.length + drops.filter(s => s.kind === 'drum').length < DRUM_STOCK) dropSupply('drum');
+      nextDrum = secs(DRUM_DROP_EVERY);
+    }
+  }
+  updateDrums();
+  updateDrops();
+  for (const b of blasts) b.t++;
+  blasts = blasts.filter(b => b.t < 8);
+  if (shake > 0) shake--;
 
   // Fire touching the ranger: tower flames and burning trees.
   if (ALIVE.includes(player.state) && player.invulnerable <= 0) {
@@ -1929,7 +2170,7 @@ function tick() {
     const r = fb.r, q = player;
     const ball = { x0: fb.x - r, x1: fb.x + r, y0: fb.y - r, y1: fb.y + r };
     let hitsPlayer = false;
-    if (ALIVE.includes(q.state) && q.invulnerable <= 0) {
+    if (ALIVE.includes(q.state) && q.invulnerable <= 0 && !fb.spray) {
       hitsPlayer = overlaps(ball, playerBox()) || (q.state === 'chute' && overlaps(ball, chuteBox()));
     }
     // A fireball passing under the ranger mid-jump counts toward the parachute.
@@ -1961,6 +2202,16 @@ function tick() {
     } else if (struckAnimal) {
       hurtAnimal(struckAnimal, Math.sign(fb.vx) || 1, true);
       fb.gone = true;
+    } else if (drums.some(d => overlaps(ball, drumBox(d)))) {
+      const d = drums.find(d => overlaps(ball, drumBox(d)));
+      lightDrum(d);
+      d.vx += fb.vx * 0.6;
+      d.vy = Math.min(d.vy, -1);
+      sparks(fb.x, fb.y, 6, 1.2, 4);
+      fb.gone = true;
+    } else if (drops.some(s => s.chute && overlaps(ball, { x0: s.x - 5, x1: s.x + 5, y0: s.y - 14, y1: s.y - 6 }))) {
+      burnChute(drops.find(s => s.chute && overlaps(ball, { x0: s.x - 5, x1: s.x + 5, y0: s.y - 14, y1: s.y - 6 })));
+      fb.gone = true;
     } else if (onRoof || onCabin || onLegs) {
       if (Math.random() < FIREBALL_IGNITES) {
         if (onRoof) addTowerFire(Math.max(TOWER_X - ROOF_HALF + 1, Math.min(TOWER_X + ROOF_HALF - 1, fb.x)), ROOF_Y - 1, true);
@@ -1975,6 +2226,9 @@ function tick() {
     } else if (fb.x < -20 || fb.x > W + 20) {
       fb.gone = true;
     }
+  }
+  for (const fb of fireballs) {                        // a splash of fire next to a drum lights it
+    if (fb.gone) for (const d of drums) if (Math.abs(d.x - fb.x) < 7 && Math.abs(d.y - 3 - fb.y) < 8) lightDrum(d);
   }
   fireballs = fireballs.filter(fb => !fb.gone);
 
@@ -2225,6 +2479,47 @@ function drawPlayer() {
   }
 }
 
+function drawDrum(d) {
+  const x = Math.round(d.x), y = Math.round(d.y);
+  const flash = d.fuse > 0 && d.fuse < 14 && d.fuse & 1;
+  rect(x - 2, y - 6, 5, 6, flash ? WHITE : RED);
+  if (!flash) {
+    line(x - 2, y - 6, x - 2, y - 1, DRED);
+    line(x + 1, y - 6, x + 1, y - 1, ORANGE);
+    plot(x - 1 + (((Math.round(d.spin / 2) % 3) + 3) % 3), y - 4, YELLOW);   // the hazard mark rolls round
+  }
+  line(x - 2, y - 7, x + 2, y - 7, LGREY);             // lid and hoops
+  line(x - 2, y - 2, x + 2, y - 2, flash ? LGREY : DRED);
+  if (d.fuse > 0) { plot(x + 1, y - 8, GREY); plot(x + 1, y - 9, flicker()); }
+}
+
+function drawDrop(s) {
+  const x = Math.round(s.x), y = Math.round(s.y);
+  if (s.chute) {
+    for (let i = -5; i <= 5; i++) plot(x + i, y - 13 + (Math.abs(i) > 3 ? 1 : 0), Math.floor((i + 5) / 2) % 2 ? WHITE : (s.kind === 'aid' ? RED : ORANGE));
+    for (let i = -4; i <= 4; i++) plot(x + i, y - 14, WHITE);
+    line(x - 5, y - 12, x - 2, y - 6, LGREY);
+    line(x + 5, y - 12, x + 2, y - 6, LGREY);
+  }
+  if (s.kind === 'drum') { drawDrum({ x: s.x, y: s.y, fuse: s.lit ? 15 : 0, spin: 0 }); return; }
+  if (s.landed && s.life < 4 * TICKS_PER_SEC && s.t & 2) return;   // blinks before it's gone
+  rect(x - 3, y - 5, 7, 5, WHITE);
+  line(x - 3, y - 1, x + 3, y - 1, LGREY);
+  line(x, y - 4, x, y - 2, RED);
+  line(x - 1, y - 3, x + 1, y - 3, RED);
+}
+
+function drawBlast(b) {
+  const r = 3 + b.t * 3.2;
+  for (let a = 0; a < 48; a++) {
+    const ang = a / 48 * Math.PI * 2;
+    for (let k = 0; k < (b.t < 3 ? r : 2); k++) {
+      const rr = r - k;
+      plot(b.x + Math.cos(ang) * rr, b.y + Math.sin(ang) * rr * 0.8, b.t < 2 ? (k < r * 0.4 ? PALEY : YELLOW) : flame(Math.min(0.99, b.t / 8 + k / r * 0.3)));
+    }
+  }
+}
+
 function drawFireball(fb) {
   const x = Math.round(fb.x), y = Math.round(fb.y), r = fb.r, n = Math.ceil(r) + 1;
   for (let dy = -n; dy <= n; dy++) for (let dx = -n; dx <= n; dx++) {
@@ -2258,10 +2553,13 @@ function draw() {
   }
   for (const f of towerFires) drawTowerFire(f);
   if (truck) drawTruck(truck);
+  for (const s of drops) drawDrop(s);
+  for (const d of drums) drawDrum(d);
   for (const a of animals) drawAnimal(a);
   drawPlayer();
   for (const g of rings) drawRing(g);
   for (const fb of fireballs) drawFireball(fb);
+  for (const b of blasts) drawBlast(b);
   for (const b of bits) rect(b.x, b.y, b.size, b.size, b.c);
 
   // Status bar
@@ -2282,6 +2580,8 @@ function draw() {
   if (truck) rect(...mapPoint(truck.x, GROUND_Y - 4), 2, 1, RED);
   for (const a of animals) plot(...mapPoint(a.x, a.y - 4), SPECIES[a.kind].color);
   for (const fb of fireballs) plot(...mapPoint(fb.x, fb.y), YELLOW);
+  for (const d of drums) plot(...mapPoint(d.x, d.y - 3), RED);
+  for (const s of drops) if (s.kind === 'aid') plot(...mapPoint(s.x, s.y - 3), WHITE);
   const [mx, my] = mapPoint(p.x, p.y - 6);
   rect(mx, my - 1, 2, 2, p.state === 'dead' ? RED : WHITE);
 
@@ -2290,7 +2590,9 @@ function draw() {
     centered(isTouch ? 'IN THE AIR: ^ OR V TO STAB' : 'X KNIFE   IN THE AIR: ^ OR V STABS', 80, WHITE);
     centered('JUMP 3 FIREBALLS FOR A CHUTE', 96, CYAN);
     centered('SURVIVE TILL THE TRUCK COMES', 110, CYAN);
-    centered(isTouch ? 'TAP THE NOTE FOR MUSIC ON/OFF' : 'M MUSIC ON/OFF', 124, YELLOW);
+    centered('KICK OR SLASH FUEL DRUMS. FIRE LIGHTS THEM', 124, ORANGE);
+    centered('GRAB FIRST AID FOR A HEART', 138, PINK);
+    centered(isTouch ? 'TAP THE NOTE FOR MUSIC ON/OFF' : 'M MUSIC ON/OFF', 152, YELLOW);
   } else if (p.state === 'dead' && p.age > RESTART_DELAY) {
     centered(isTouch ? 'TAP JUMP' : 'PRESS SPACE', 92, WHITE);
   } else if (p.state === 'falling' && p.hasChute && p.age > 2) {
@@ -2303,7 +2605,9 @@ function draw() {
     chuteShown = p.hasChute;
     chuteBtn.classList.toggle('off', !p.hasChute);
   }
-  for (let i = 0; i < frame.length; i++) pixels[i] = PALETTE[frame[i]];
+  // An explosion shakes the picture for a moment.
+  const off = shake > 0 ? (shake & 1 ? 2 : -2) * W : 0, n = frame.length;
+  for (let i = 0; i < n; i++) { const j = i + off; pixels[i] = PALETTE[frame[j >= 0 && j < n ? j : i]]; }
   ctx.putImageData(image, 0, 0);
 }
 
