@@ -820,8 +820,9 @@ const SPECIES = {
 };
 // Who comes on each level, and how many seconds in.
 const ROSTER = {
-  2: [['bear', 3]],
-  3: [['bear', 3], ['eagle', 6]],
+  1: [],
+  2: [['eagle', 3]],
+  3: [['bear', 3], ['eagle', 10]],
   4: [['wolverine', 3], ['bear', 16]],
   5: [['wolf', 3], ['wolf', 7], ['eagle', 14]],
   6: [['snake', 3], ['snake', 6], ['snake', 9], ['snake', 13], ['wolverine', 20]],
@@ -830,10 +831,10 @@ const ROSTER = {
   9: [['lion', 3], ['eagle', 12]],
   10: [['sasquatch', 3], ['eagle', 18]]
 };
-const LEVEL_INTROS = { 2: 'A BEAR IS COMING', 3: 'WATCH THE SKIES', 4: 'WOLVERINE!', 5: 'WOLVES!',
+const LEVEL_INTROS = { 2: 'WATCH THE SKIES', 3: 'A BEAR IS COMING', 4: 'WOLVERINE!', 5: 'WOLVES!',
   6: 'RATTLESNAKES!', 7: 'RABID MARMOTS!', 8: 'THE MOOSE IS ON FIRE', 9: 'MOUNTAIN LION', 10: 'SASQUATCH!' };
 function roster() {
-  if (ROSTER[level]) return ROSTER[level];
+  if (level < 1 || ROSTER[level]) return ROSTER[level] || [];
   const pool = ['bear', 'wolverine', 'wolf', 'snake', 'marmot', 'moose', 'lion', 'eagle'];
   const pick = n => pool[(level * 7 + n * 3) % pool.length];
   return [['sasquatch', 3], [pick(1), 10], [pick(2), 20]];
