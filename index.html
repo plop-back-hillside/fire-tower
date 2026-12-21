@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="theme-color" content="#000000">
 <title>Fire Tower</title>
-<meta name="claude:search" content="A retro 8-bit arcade game with NES-style graphics, chiptune sound effects and an original swamp-rock chiptune soundtrack. A forest ranger on a fire lookout tower dodges fireballs from a spreading forest fire, double-jumps with a heel click, ducks, and blasts buckshot from a ten-shell shotgun at a bear, an eagle, a wolverine, wolves, rattlesnakes, a rabid marmot, a moose with flaming antlers, a mountain lion and a psychic sasquatch, earns a parachute, kicks fuel drums into chain-reaction explosions, grabs first aid, radios in a water-bombing plane, and escapes to a rescue truck. Plays with arrow keys, space, X, P and M for music, or on-screen buttons on a phone.">
+<meta name="claude:search" content="A retro 8-bit arcade game with NES-style graphics, chiptune sound effects and three original chiptune songs: swamp rock, a metal grind and a dark slow burn. A forest ranger on a fire lookout tower dodges fireballs from a spreading forest fire, double-jumps with a heel click, ducks, and blasts buckshot from a ten-shell shotgun at a bear, an eagle, a wolverine, wolves, rattlesnakes, a rabid marmot, a moose with flaming antlers, a mountain lion and a psychic sasquatch, earns a parachute, kicks fuel drums into chain-reaction explosions, grabs first aid, radios in a water-bombing plane, and escapes to a rescue truck. Plays with arrow keys, space, X, P and M for music, or on-screen buttons on a phone.">
 <style>
   html, body {
     margin: 0; height: 100%; background: #000; overflow: hidden;
@@ -858,8 +858,91 @@ function themeDrums() {
   for (let bar = 0; bar < 16; bar++) out.push(bar % 8 === 7 ? fill : groove);
   return out.join(' ');
 }
+// ---- "Crusher": an original D-minor metal grind at 112 bpm, in the spirit of
+// Doom II's heavier tracks: a bass that pounds on D and drops to C, palm-muted
+// power-chord chugs, a wailing gritty lead, and double-kick drums.
+const MIDI = n => (typeof n === 'number' ? n : midiOf(n));
+const asTokens = list => list.map(([n, l]) => (n === 'r' ? 'r' : 'm' + MIDI(n)) + ':' + l).join(' ');
+const CRUSH_RIFF = [[0, 1], [0, 1], [0, 2], [12, 2], [0, 1], [0, 1], [3, 2], [0, 2], [5, 2], [3, 2]];       // 16 sixteenths
+const CRUSH_TURN = [[0, 1], [0, 1], [0, 2], [12, 2], [0, 1], [0, 1], [10, 2], [8, 2], [7, 2], [3, 2]];
+// Bar roots: eight bars on D, four on C, then D again with a climb back to the top.
+const CRUSH_ROOTS = ['D2', 'D2', 'D2', 'D2', 'D2', 'D2', 'D2', 'D2', 'C2', 'C2', 'C2', 'C2', 'D2', 'D2', 'D2', 'D2'];
+function crushBass() {
+  const out = [];
+  CRUSH_ROOTS.forEach((root, bar) => {
+    const r = midiOf(root);
+    if (bar === 15) { out.push([r + 7, 4], [r + 8, 4], [r + 10, 4], [r + 11, 4]); return; }   // climb into the loop
+    for (const [d, l] of (bar % 2 ? CRUSH_TURN : CRUSH_RIFF)) out.push([r + d, l]);
+  });
+  return asTokens(out);
+}
+function crushChugs() {                    // the power chord's fifth, chugging in time with the bass
+  const out = [];
+  CRUSH_ROOTS.forEach((root, bar) => {
+    const fifth = midiOf(root) + 19;
+    if (bar === 15) { out.push([fifth + 7, 4], [fifth + 8, 4], [fifth + 10, 4], [fifth + 11, 4]); return; }
+    for (const [d, l] of (bar % 2 ? CRUSH_TURN : CRUSH_RIFF)) out.push(d === 0 ? [fifth, l] : ['r', l]);
+  });
+  return asTokens(out);
+}
+const CRUSH_LEAD = `
+  r:16 r:16 r:16 r:8 A4:2 C5:2 D5:4
+  D5:6 F5:2 E5:4 C5:4   D5:8 A4:8   F5:4 E5:4 D5:4 C5:2 A4:2   D5:12 r:4
+  C5:6 E5:2 G5:4 E5:4   F5:8 E5:4 C5:4   G5:4 F5:4 E5:4 D5:4   C5:8 r:4 C5:2 D5:2
+  A5:6 G5:2 F5:4 E5:4   D5:4 F5:4 A5:8   A#5:4 A5:4 G5:4 F5:4   E5:4 C#5:4 D5:8`;
+function crushDrums() {
+  const groove = 'K:1 K:1 h:2 S:2 K:1 K:1 K:1 K:1 h:2 S:2 K:1 K:1';
+  const fill = 'K:1 K:1 h:2 S:2 K:1 K:1 S:1 S:1 S:1 S:1 S:1 S:1 S:1 S:1';
+  const out = [];
+  for (let bar = 0; bar < 16; bar++) out.push(bar % 4 === 3 ? fill : groove);
+  return out.join(' ');
+}
+
+// ---- "Traps": an original, moody D-minor piece at 95 bpm in the spirit of
+// Doom II's darker tracks: slow minor arpeggios, a sparse eerie lead over a
+// bass that moves C, G, D and F, and half-time drums.
+const TRAP_CHORDS = [   // root, then the arpeggio's notes
+  ['C2', 'C4', 'E4', 'G4'], ['C2', 'C4', 'E4', 'G4'], ['G1', 'G3', 'A#3', 'D4'], ['G1', 'G3', 'A#3', 'D4'],
+  ['C2', 'C4', 'E4', 'G4'], ['C2', 'C4', 'E4', 'G4'], ['G1', 'G3', 'A#3', 'D4'], ['D2', 'D4', 'F4', 'A4'],
+  ['F1', 'F3', 'A3', 'C4'], ['F1', 'F3', 'A3', 'C4'], ['C2', 'C4', 'E4', 'G4'], ['C2', 'C4', 'E4', 'G4'],
+  ['G1', 'G3', 'A#3', 'D4'], ['G1', 'G3', 'A#3', 'D4'], ['D2', 'D4', 'F4', 'A4'], ['A1', 'A3', 'C#4', 'E4']
+];
+function trapBass() {
+  const out = [];
+  for (const [root] of TRAP_CHORDS) {
+    const r = midiOf(root);
+    out.push([r, 3], [r, 3], [r + 12, 2], [r, 4], [r + 7, 2], [r + 10, 2]);
+  }
+  return asTokens(out);
+}
+function trapArps() {
+  const out = [];
+  for (const [, a, b, c] of TRAP_CHORDS) for (const n of [a, b, c, b, a, c, b, c]) out.push([n, 2]);
+  return asTokens(out);
+}
+const TRAP_LEAD = `
+  E5:8 D5:4 C5:4   G4:12 r:4   D5:6 C5:2 A#4:4 A4:4   G4:16
+  E5:4 F5:4 G5:8   F5:4 E5:4 C5:8   D5:8 A#4:8   A4:12 r:4
+  A4:4 C5:4 F5:8   E5:4 F5:4 A5:8   G5:6 F5:2 E5:4 C5:4   E5:16
+  A#4:4 D5:4 G5:8   F5:4 D5:4 A#4:8   A4:4 D5:4 F5:8   E5:4 C#5:4 A4:8`;
+function trapDrums() {
+  const groove = 'K:4 h:2 h:2 S:4 h:2 K:2';
+  const fill = 'K:4 h:2 h:2 S:2 S:1 S:1 S:2 S:2';
+  const out = [];
+  for (let bar = 0; bar < 16; bar++) out.push(bar % 8 === 7 ? fill : groove);
+  return out.join(' ');
+}
+
+// The level music changes every two levels: theme, crusher, traps, and round again.
+const LEVEL_SONGS = ['theme', 'crusher', 'traps'];
+const levelSong = () => LEVEL_SONGS[Math.floor((level - 1) / 2) % LEVEL_SONGS.length];
+
 const SONGS = {
   theme: { loop: true, tempo: 128, voices: { p1: THEME_LEAD, p2: themeStabs(), tri: themeBass(), noise: themeDrums() } },
+  crusher: { loop: true, tempo: 112, lead: 0.125, stab: { duty: 0.125, len: 0.06, vol: 0.8 },
+             voices: { p1: CRUSH_LEAD, p2: crushChugs(), tri: crushBass(), noise: crushDrums() } },
+  traps: { loop: true, tempo: 95, lead: 0.5, stab: { duty: 0.25, len: 0.11, vol: 0.45 },
+           voices: { p1: TRAP_LEAD, p2: trapArps(), tri: trapBass(), noise: trapDrums() } },
   escape: { loop: false, tempo: 150, voices: {
     p1: 'C#5:2 E5:2 G#5:2 C#6:6 B5:2 C#6:12',
     p2: 'G#4:2 C#5:2 E5:2 G#5:6 F#5:2 G#5:12',
@@ -949,10 +1032,11 @@ const music = {
       apu.set('tri', t, f, 1);
       apu.set('tri', t + dur * 0.85, f, 0);
     } else if (v === 'p2') {                   // short staccato chord stabs
-      apu.set('p2', t, f, 0.7, { duty: 0.125 });
-      apu.set('p2', t + Math.min(dur, 0.07), f, 0);
+      const st = this.song.def.stab || { duty: 0.125, len: 0.07, vol: 0.7 };
+      apu.set('p2', t, f, st.vol, { duty: st.duty });
+      apu.set('p2', t + Math.min(dur, st.len), f, 0);
     } else {                                   // the lead: a little attack, then vibrato on long notes
-      apu.set('p1', t, f, 1, { duty: 0.25 });
+      apu.set('p1', t, f, 1, { duty: this.song.def.lead || 0.25 });
       apu.set('p1', t + 0.04, f, 0.8);
       if (dur > 0.25) {
         for (let k = 0, tt = t + 0.14; tt < t + dur * 0.9; k++, tt += 1 / 30) {
@@ -2100,9 +2184,9 @@ function tick() {
   if (move || tapped.jump) started = true;
   if (banner && --banner.ticks <= 0) banner = null;
   if (tapped.music) music.toggle();
-  // The level theme plays while the ranger is in it, a little faster each level.
-  if (music.on && started && ALIVE.includes(p.state) && music.name !== 'theme' && apu.ctx) {
-    music.play('theme', Math.min(1.15, 1 + 0.015 * (level - 1)));
+  // The level's song plays while the ranger is in it, a little faster each level.
+  if (music.on && started && ALIVE.includes(p.state) && music.name !== levelSong() && apu.ctx) {
+    music.play(levelSong(), Math.min(1.15, 1 + 0.015 * (level - 1)));
   }
   if (p.blaze > 0) p.blaze--;
   if (p.invulnerable > 0) p.invulnerable--;
