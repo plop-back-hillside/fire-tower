@@ -399,6 +399,19 @@ const SAS_LEGS = [
   ['..gg..dd...', '..g....d...', '.g.....d...', '.g......d..', 'gg......dd.'],
   ['...gdd.....', '...gd......', '...gd......', '...gd......', '...ggdd....']
 ];
+// The bald eagle's parts, 17 pixels wide: rows 0-4 are the air above the back
+// (where the wing beats), 5-9 the body, 10-11 below it.
+const EAGLE_INK = { b: ['8A6444', '5A3E28', '2E2014'].map(tone), W: ['F4F2EA', 'C8C4B8', '8C887C'].map(tone),
+                    F: tone('A88058'), d: tone('24180E'), e: tone('101010'), y: tone('E8B030'), Y: tone('A87418') };
+const EAGLE_BODY = ['...bbbbbbbbWWW...',     // back, and the white head
+                    'WWWbbbbbbbbbWeWyy',     // tail fan, body, eye, beak
+                    'WWWWbbbbbbbbbWWY.',     // the beak's hook
+                    '.W...dbbbbbd.....',
+                    '.......yy........'];    // talons tucked up
+const EAGLE_UP = ['..F.F............', '..FbFbF..........', '...bbbbbF........', '....bbbbbb.......', '.....bbbbbbb.....'];
+const EAGLE_MID = ['.................', '.................', '.F.F.............', '.FbFbFbF.........', '..bbbbbbbbbb.....'];
+const EAGLE_CLEAR = Array(5).fill('.................');
+const EAGLE_UNDER = ['.................', '.................'];
 const ART = {
   bear: artSet(coat('8A6444', '5A3E2A', '2C1E14', { e: PALEY, m: TAN, n: BLACK, c: PALEY }), {
     walk1: [...BEAR_BODY, '..dg....dg....', '.d..g..d..g...'],
@@ -479,13 +492,15 @@ const ART = {
     climb1: ['.g.........', '.g..fff....', '.gffffff...', '.fffffffd..', '.ffffffffd.', '.ffffffff..', '..ffffffd..', '..ffffff.d.', '..ffffff.dd', '..ffffff...', '...ffff....', '...ffff....', '..gg..dd...', '..g....d...', '..g....d...', '..g.....d..', '.gg.....dd.'],
     climb2: ['.........d.', '....fff..d.', '...ffffffd.', '..gffffffd.', '.gffffffff.', '..ffffffff.', '..gffffff..', '.g.ffffff..', 'gg.ffffff..', '...ffffff..', '....ffff...', '....ffff...', '...gg..dd..', '....g...d..', '....g...d..', '...g....d..', '..gg....dd.']
   }),
-  eagle: artSet({ b: ['8A6444', '4A3020', '24180E'].map(tone), F: tone('8A6444'), d: tone('24180E'), w: WHITE, y: YELLOW }, {
-    // a bald eagle, side on: wings beating, the dive with talons out
-    up:   ['..dF.....', '...bF....', 'wbbbbbwwy', '...y.....', '.........'],
-    mid:  ['.........', '.........', 'wbbFFbwwy', '..dd.y...', '.........'],
-    down: ['.........', '.........', 'wbbbbbwwy', '...bd.y..', '....dd...'],
-    dive: ['w........', 'bbF......', '.bbbbd...', '...bbbww.', '.....y.wy'],
-    grab: ['.F.......', '..bF.....', 'wbbbbbww.', '...bbbwy.', '....yy...']
+  eagle: artSet(EAGLE_INK, {
+    // a bald eagle, side on, beak to the right: the wing beats over a body that stays put,
+    // the stoop with wings tucked, and the braking grab with talons thrown forward
+    up:   [...EAGLE_UP, ...EAGLE_BODY, ...EAGLE_UNDER],
+    mid:  [...EAGLE_MID, ...EAGLE_BODY, ...EAGLE_UNDER],
+    down: [...EAGLE_CLEAR, ...EAGLE_BODY.slice(0, 3), '.W.bbbbbbbbd.....', '..bbbbbbbyy......', '..FbFbFb.........', '..F.F.F..........'],
+    dive: ['WW...............', 'WWW..............', '.WWbb............', '..bbbbF..........', '...bbbbbF........', '....bbbbbbF......',
+           '.....bbbbbbbb....', '......dbbbbbbWW..', '........dbbbWeWy.', '..........ddWWWYy', '...........yy....', '.................'],
+    grab: [...EAGLE_UP.slice(0, 4), '...bbbbbbbb......', ...EAGLE_BODY.slice(0, 4), '.......yy.yy.....', '......Y..Y..Y....', '.................']
   })
 };
 function sprite(rows, cx, top, turns, flip, recolor) {
@@ -1518,6 +1533,7 @@ document.addEventListener('visibilitychange', () => {
 // ---------------------------------------------------------------- game
 let player, bits, fireballs, clock, lit, igniteOrder, cleared, banner, towerFires, truck, animals, spawned, rings;
 let rocks = [], eagleWait = 0;
+const EAGLES_MAX = 4, EAGLE_GAP = 5;           // eagles in the sky at once; seconds between new ones
 let drums, drops, blasts, shake = 0, nextAid, nextDrum, nextRadio, nextAmmo = null, plane, pellets, fireFront, shotId = 0;
 // What has hurt the ranger, for tuning: 'animal', 'fire' or 'blast'; deaths by what came last.
 const harm = {};
@@ -1693,6 +1709,33 @@ function startFalling(vx) {
   player.age = 0;
   player.air = true;
   player.vx = vx;
+  player.fallTop = player.y;                // the highest point of the fall, kept up to date while falling
+}
+// Hitting the ground without a chute: what hurts is how far, as a share of the
+// tower's height (roof to ground). Up to a quarter: nothing. Up to half: two
+// hearts. Any higher: the ranger bursts on impact.
+const SAFE_FALL = 0.25, HURT_FALL = 0.5, FALL_HEARTS = 2;
+function landFromFall() {
+  const p = player, ground = groundAt(p.x);
+  const drop = (ground - p.fallTop) / (GROUND_Y - ROOF_Y);
+  const hurt = drop > SAFE_FALL + 0.001;
+  if (!god && (drop > HURT_FALL + 0.001 || (hurt && p.burns + FALL_HEARTS >= MAX_BURNS))) return splat();
+  p.y = ground;
+  p.state = 'ground';
+  p.age = 0;
+  p.air = false;
+  p.vx = p.vy = 0;
+  p.jumps = 0;
+  p.landT = LAND_TICKS;
+  if (hurt && !god) {
+    noteHarm('fall');
+    p.burns += FALL_HEARTS;
+    p.invulnerable = INVULNERABLE_TICKS;
+    speaker.thud();
+    rumble(260, 1, 0.5);
+    for (let i = 0; i < 10; i++) bits.push({ x: p.x + (Math.random() - 0.5) * 8, y: p.y - 1, vx: (Math.random() - 0.5) * 1.6, vy: -0.6 - Math.random(), c: i % 2 ? TAN : GREY, size: 1, life: 10 + i });
+  } else speaker.land();
+  reachedGround();
 }
 
 function hit(dir, src = 'fire') {
@@ -1903,7 +1946,9 @@ function spawnAnimal(kind) {
   const base = { kind, hearts: S.hearts, max: S.hearts, stun: 0, blaze: 0, invulnerable: 0, t: 0,
                  vx: 0, vy: 0, kx: 0, cool: 0, windup: 0, swipe: 0, psy: 90 };
   if (kind === 'eagle') {
-    animals.push({ ...base, state: 'patrol', x: -10, y: 16, vx: 1.2, baseY: 16, facing: 1, cool: 60 });
+    // From either side, each at its own height, so several don't fly as one.
+    const side = Math.random() < 0.5 ? -1 : 1, baseY = 16 + Math.floor(Math.random() * 16);
+    animals.push({ ...base, state: 'patrol', x: side < 0 ? -10 : W + 10, y: baseY, vx: -side * 1.2, baseY, facing: -side, cool: 60 });
     return;
   }
   // From whichever side has fewer animals on it already.
@@ -1939,7 +1984,7 @@ function animalLook(a) {
   return { frame: a.moving ? walk() : art.walk2, turns: 0 };   // walk2 has the feet together: standing
 }
 function animalBox(a) {
-  if (a.kind === 'eagle') return { x0: a.x - 4, x1: a.x + 4, y0: a.y - 2, y1: a.y + 2 };
+  if (a.kind === 'eagle') return { x0: a.x - 7, x1: a.x + 7, y0: a.y - 3, y1: a.y + 4 };   // the body, not the wingtips
   const { frame: { rows }, turns } = animalLook(a);
   let w = rows[0].length, h = rows.length;
   if (turns % 2) [w, h] = [h, w];
@@ -3052,12 +3097,19 @@ function tick() {
   // The animals
   if (started && alive) {
     const due = roster();
-    while (spawned < due.length && clock >= due[spawned][1] * TICKS_PER_SEC) spawnAnimal(due[spawned++][0]);
-    // Boss levels: two or three eagles in the sky at all times.
-    if (bossLevel() && clock > 2 * TICKS_PER_SEC) {
-      const eagles = animals.filter(a => a.kind === 'eagle' && !a.dead).length;
+    while (spawned < due.length && clock >= due[spawned][1] * TICKS_PER_SEC) {
+      const kind = due[spawned++][0];
+      if (kind !== 'eagle') spawnAnimal(kind);           // eagles come on their own schedule, below
+    }
+    // Eagles: once the level's first is due, they keep coming, one at a time,
+    // never more than EAGLES_MAX in the sky and never sooner than EAGLE_GAP apart.
+    const firstEagle = bossLevel() ? 2 : (due.find(([kind]) => kind === 'eagle') || [])[1];
+    if (firstEagle !== undefined && clock >= firstEagle * TICKS_PER_SEC) {
       if (eagleWait > 0) eagleWait--;
-      else if (eagles < 2 || (eagles < 3 && Math.random() < 0.006)) { spawnAnimal('eagle'); eagleWait = 12; }
+      else if (animals.filter(a => a.kind === 'eagle' && !a.dead).length < EAGLES_MAX) {
+        spawnAnimal('eagle');
+        eagleWait = EAGLE_GAP * TICKS_PER_SEC;
+      }
     }
   }
 
@@ -3125,6 +3177,7 @@ function tick() {
     p.vy += GRAVITY;
     p.x += p.vx;
     p.y += p.vy;
+    p.fallTop = Math.min(p.fallTop ?? p.y, p.y);
     if (tapped.chute) p.chuteArmed = true;
     if (p.blaze > 0 && p.age % 2) sparks(p.x, p.y - 8, 2, 1, 4);
     if (p.hasChute && p.chuteArmed) {
@@ -3132,14 +3185,7 @@ function tick() {
       p.age = 0;
       speaker.chuteOpen();
     } else if (p.y >= groundAt(p.x)) {
-      if (god) {                         // gods land on their feet
-        p.y = groundAt(p.x);
-        p.state = 'ground';
-        p.vx = p.vy = 0;
-        p.landT = LAND_TICKS;
-        speaker.land();
-        reachedGround();
-      } else splat();
+      landFromFall();                    // gods land on their feet
     } else if (p.blaze <= 0 || p.age > 6) {
       speaker.whistle(Math.max(250, 1900 - 1500 * (p.y - ROOF_Y) / (GROUND_Y - ROOF_Y)));
     }
@@ -3504,7 +3550,7 @@ function drawAnimal(a) {
     top = a.y - rows[0].length / 2 - (rows.length - 1) / 2;
     flip = false;
   } else if (a.kind === 'eagle') {
-    top = a.y - 2;
+    top = a.y - 6;                         // the body's middle row at a.y
   } else {
     top = a.y - rows.length;
   }
