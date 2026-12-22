@@ -1399,6 +1399,7 @@ addEventListener('keydown', e => {
   if (!key || e.metaKey) return;          // anything else, Ctrl+R and the like, is left to the browser
   e.preventDefault();
   speaker.wake();
+  usingPad = false;
   if (e.repeat) return;
   codeKey(key);
   tapped[key] = true;
@@ -1422,6 +1423,7 @@ const buttons = [...document.querySelectorAll('.btn')];
 function readTouches(e) {
   e.preventDefault();
   speaker.wake();
+  usingPad = false;
   if (!isTouch) {
     isTouch = true;
     document.body.classList.add('touch');
@@ -1447,8 +1449,61 @@ for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
 document.addEventListener('gesturestart', e => e.preventDefault());
 document.addEventListener('contextmenu', e => e.preventDefault());
 
+// Game controllers (an Xbox pad, or anything the browser maps to the standard
+// layout): the stick or D-pad moves, A jumps, X or RT shoots, Y, RB or LT pulls
+// the chute, B or LB throws the blanket, Menu pauses with the help, View
+// switches music. Read once a frame; a press leaves a tap like a key does.
+const padHeld = { left: false, right: false, up: false, down: false };
+const PAD_BUTTONS = { 0: 'jump', 1: 'blanket', 2: 'knife', 3: 'chute', 4: 'blanket', 5: 'chute', 6: 'chute', 7: 'knife', 8: 'music', 9: 'help' };
+const PAD_DIRS = { 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
+const STICK_DEAD = 0.5;
+let usingPad = false, padWas = {};
+function readPad() {
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  const now = { left: false, right: false, up: false, down: false };
+  const pressed = {};
+  for (const pad of pads) {
+    if (!pad || !pad.connected) continue;
+    const b = i => pad.buttons[i] && (pad.buttons[i].pressed || pad.buttons[i].value > 0.5);
+    for (const i in PAD_DIRS) if (b(i)) now[PAD_DIRS[i]] = true;
+    const [x = 0, y = 0] = pad.axes;
+    if (x < -STICK_DEAD) now.left = true;
+    if (x > STICK_DEAD) now.right = true;
+    if (y < -STICK_DEAD) now.up = true;
+    if (y > STICK_DEAD) now.down = true;
+    for (const i in PAD_BUTTONS) if (b(i)) pressed[PAD_BUTTONS[i]] = true;
+  }
+  for (const k in now) {
+    if (now[k] && !padHeld[k]) { tapped[k] = true; codeKey(k); usingPad = true; }
+    padHeld[k] = now[k];
+  }
+  for (const k in pressed) {
+    if (padWas[k]) continue;
+    usingPad = true;
+    apu.wake();
+    if (k === 'jump' && paused) tapped.help = true;        // A goes back from the help, like a tap
+    else if (k === 'help' && title && !paused) tapped.start = true;   // Menu starts from the title
+    else tapped[k] = true;
+  }
+  padWas = pressed;
+}
+addEventListener('gamepadconnected', () => { usingPad = true; });
+// A buzz in the controller's grips: [milliseconds, strong motor, weak motor].
+function rumble(ms, strong, weak) {
+  if (!usingPad || !navigator.getGamepads) return;
+  for (const pad of navigator.getGamepads()) {
+    const motor = pad && pad.vibrationActuator;
+    if (motor && motor.playEffect) motor.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak }).catch(() => {});
+  }
+}
+for (const [name, buzz] of Object.entries({ shotgun: [70, 0.35, 0.8], boom: [320, 1, 0.7], splat: [300, 1, 0.5] })) {
+  const sound = speaker[name];
+  speaker[name] = (...args) => { rumble(...buzz); return sound.apply(speaker, args); };
+}
+
 function letGo() {
   keyHeld.left = keyHeld.right = keyHeld.up = keyHeld.down = false;
+  for (const k in padHeld) padHeld[k] = false;
   for (const k in touchHeld) touchHeld[k] = false;
   for (const b of buttons) b.classList.remove('on');
   speaker.silence();
@@ -1482,18 +1537,18 @@ function drawHelp() {
   for (const [x0, y0, x1, y1] of [[14, 18, W - 15, 18], [14, 169, W - 15, 169], [14, 18, 14, 169], [W - 15, 18, W - 15, 169]]) line(x0, y0, x1, y1, CYAN);
   const rows = [
     ['PAUSED', YELLOW],
-    [isTouch ? '< > WALK  V DUCK  JUMP, X2 HEEL CLICK' : '< > WALK  V DUCK  SPACE JUMP, X2 HEEL CLICK', WHITE],
-    [isTouch ? 'SHOOT. HOLD ^ OR V TO AIM UP OR DOWN' : 'CTRL SHOOTS. HOLD ^ OR V TO AIM UP OR DOWN', WHITE],
-    [isTouch ? 'BLANKET SMOTHERS SMALL FIRES JUST AHEAD' : 'SHIFT: BLANKET SMOTHERS SMALL FIRES AHEAD', ORANGE],
-    [isTouch ? 'CHUTE ANY TIME IN THE AIR. ENDLESS CHUTES' : 'ALT PULLS A CHUTE IN THE AIR. ENDLESS CHUTES', CYAN],
+    [usingPad ? 'STICK WALKS  V DUCKS  A JUMPS, X2 HEEL CLICK' : isTouch ? '< > WALK  V DUCK  JUMP, X2 HEEL CLICK' : '< > WALK  V DUCK  SPACE JUMP, X2 HEEL CLICK', WHITE],
+    [usingPad ? 'X OR RT SHOOTS. HOLD ^ OR V TO AIM' : isTouch ? 'SHOOT. HOLD ^ OR V TO AIM UP OR DOWN' : 'CTRL SHOOTS. HOLD ^ OR V TO AIM UP OR DOWN', WHITE],
+    [usingPad ? 'B OR LB: BLANKET SMOTHERS SMALL FIRES' : isTouch ? 'BLANKET SMOTHERS SMALL FIRES JUST AHEAD' : 'SHIFT: BLANKET SMOTHERS SMALL FIRES AHEAD', ORANGE],
+    [usingPad ? 'Y, RB OR LT: CHUTE IN THE AIR. ENDLESS' : isTouch ? 'CHUTE ANY TIME IN THE AIR. ENDLESS CHUTES' : 'ALT PULLS A CHUTE IN THE AIR. ENDLESS CHUTES', CYAN],
     ['^ V ON THE LADDER: UP AND DOWN AS YOU PLEASE', CYAN],
     ['GET DOWN, THEN REACH THE TRUCK WHEN IT COMES', CYAN],
     ['KICK FUEL DRUMS. SHOOT OR BURN THEM TO BLOW', ORANGE],
     ['FIRST AID HEALS. RADIO CALLS A WATER PLANE', PINK],
     ['AMMO DROPS IN WHEN YOU ARE DOWN TO 3 SHELLS', PINK],
     ['FOUR HEARTS. DUCK AND JUMP THE BEASTS', WHITE],
-    [isTouch ? 'TAP THE NOTE FOR MUSIC ON/OFF' : 'M MUSIC ON/OFF', YELLOW],
-    [isTouch ? 'TAP TO GO BACK' : 'H TO GO BACK', YELLOW]
+    [usingPad ? 'VIEW BUTTON: MUSIC ON/OFF' : isTouch ? 'TAP THE NOTE FOR MUSIC ON/OFF' : 'M MUSIC ON/OFF', YELLOW],
+    [usingPad ? 'MENU OR A TO GO BACK' : isTouch ? 'TAP TO GO BACK' : 'H TO GO BACK', YELLOW]
   ];
   rows.forEach(([str, c], i) => text(str, (W - (str.length * 6 - 1)) >> 1, 25 + i * 11, c));
 }
@@ -1651,6 +1706,7 @@ function hit(dir, src = 'fire') {
   p.blaze = BLAZE_TICKS;
   p.invulnerable = INVULNERABLE_TICKS;
   speaker.sizzle();
+  rumble(260, 0.9, 0.6);
   sparks(p.x, p.y - 8, 20, 2.5, 6);
   if (p.state === 'chute') {           // the canopy goes up in flames: pull a fresh one
     p.chuteArmed = false;
@@ -1733,6 +1789,7 @@ function struck(dir, power) {
   const p = player;
   if (!ALIVE.includes(p.state) || p.invulnerable > 0) return;
   noteHarm('animal');
+  rumble(220, 0.9, 0.4);
   speaker.thud();
   sparks(p.x, p.y - 8, 8, 1.5, 4);
   p.invulnerable = 20;
@@ -1946,6 +2003,7 @@ function lift(dir) {
     return;
   }
   noteHarm('animal');
+  rumble(220, 0.9, 0.4);
   if (p.state === 'roof' || p.state === 'ground') {
     p.air = true;
     p.lift = LIFT_TICKS;
@@ -2169,6 +2227,7 @@ function tearArms(a) {
   if (god) return;
   const p = player;
   noteHarm('animal');
+  rumble(220, 0.9, 0.4);
   p.state = 'torn';
   p.age = 0;
   p.heldBy = a;
@@ -2247,6 +2306,7 @@ function bitten(dir) {
   const p = player;
   if (p.invulnerable > 0) return;
   noteHarm('animal');
+  rumble(220, 0.9, 0.4);
   p.burns++;
   speaker.hiss();
   sparks(p.x, p.y - 2, 10, 1.2, 5);
@@ -2928,7 +2988,7 @@ function drawTitle() {
   }
   drawLogo();
   if (god) text('GOD MODE', 4, 190, titleT & 8 ? YELLOW : WHITE);
-  const prompt = isTouch ? 'TAP TO START' : 'ENTER';
+  const prompt = usingPad ? 'PRESS A' : isTouch ? 'TAP TO START' : 'ENTER';
   centered(prompt, 184, titleT & 8 ? YELLOW : WHITE);
   drawHelpButton();
   if (paused) drawHelp();
@@ -2953,11 +3013,11 @@ function tick() {
   }
   const p = player;
   p.age++;
-  const right = keyHeld.right || touchHeld.right || tapped.right;
-  const left = keyHeld.left || touchHeld.left || tapped.left;
+  const right = keyHeld.right || touchHeld.right || padHeld.right || tapped.right;
+  const left = keyHeld.left || touchHeld.left || padHeld.left || tapped.left;
   const move = (right ? 1 : 0) - (left ? 1 : 0);
-  const up = keyHeld.up || touchHeld.up || tapped.up;
-  const down = keyHeld.down || touchHeld.down || tapped.down;
+  const up = keyHeld.up || touchHeld.up || padHeld.up || tapped.up;
+  const down = keyHeld.down || touchHeld.down || padHeld.down || tapped.down;
   if (move || tapped.jump) started = true;
   if (banner && started && --banner.ticks <= 0) banner = null;
   if (tapped.music) music.toggle();
@@ -3725,6 +3785,7 @@ function loop(now) {
   owed = Math.min(owed + now - last, TICK * 4);       // don't race to catch up after a pause
   last = now;
   let ticked = false;
+  readPad();
   while (owed >= TICK) { tick(); owed -= TICK; ticked = true; }
   if (ticked) draw();
   requestAnimationFrame(loop);
