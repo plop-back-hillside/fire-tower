@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="theme-color" content="#000000">
 <title>Fire Tower</title>
-<meta name="claude:search" content="A retro arcade game with 16-bit pixel art in the flat, cinematic style of Another World and SNES-style sampled music with echo. A forest ranger on a fire lookout tower dodges fireballs from a spreading forest fire, smothers small fires with a fire blanket, and blasts a shotgun at bears, eagles, wolves, rattlesnakes, a moose with flaming antlers and a psychic sasquatch, then escapes to an off-road rescue truck. Double jumps, a walkable catwalk, parachutes, exploding fuel drums, a radio on the deck that calls in a water bomber, sticks of TNT, and a tower that falls apart and blows up if a leg burns through. Arrow keys, space, Ctrl, Alt, Shift and T, a game controller, or touch buttons.">
+<meta name="claude:search" content="A retro arcade game with 16-bit pixel art in the flat, cinematic style of Another World and SNES-style sampled music with echo. A forest ranger on a fire lookout tower dodges fireballs from a spreading forest fire, smothers small fires with a fire blanket, and blasts a shotgun at bears, eagles, wolves, rattlesnakes, a moose with flaming antlers and a psychic sasquatch, then escapes to an off-road rescue truck. Double jumps, a walkable catwalk, parachutes, exploding fuel drums, a radio on the deck that calls in a water bomber, sticks of TNT, and a tower that falls apart and blows up if a leg burns through. Arrow keys, space, Ctrl, Alt, Shift and T (Enter pauses), a game controller, or touch controls with a ring of fire to steer.">
 <style>
   html, body {
     margin: 0; height: 100%; background: #000; overflow: hidden;
@@ -22,79 +22,62 @@
   }
   canvas { image-rendering: pixelated; display: block; }
 
-  /* On-screen controls, shown only on touch screens */
+  /* On-screen controls, shown only on touch screens: a ring of fire for the
+     left thumb, and round buttons for the right, like a game controller's. */
   #pad { display: none; }
-  body.touch #pad {
-    position: fixed; left: 0; right: 0; bottom: 0;
-    display: flex; justify-content: space-between; align-items: flex-end;
-    padding: 14px calc(12px + env(safe-area-inset-right)) calc(18px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
-    pointer-events: none;
+  body.touch #pad { display: block; position: fixed; inset: 0; pointer-events: none;
+    --ring: min(42vh, 46vw, 210px); --b: min(14vh, 15vw, 74px); --edge: 14px; }
+  @media (orientation: portrait) { body.touch #pad { --ring: min(42vw, 30vh, 190px); --b: min(15vw, 11vh, 72px); } }
+  #stick { position: fixed; pointer-events: auto; width: var(--ring); height: var(--ring);
+    left: calc(var(--edge) + env(safe-area-inset-left)); top: 50%; transform: translateY(-50%);
+    border-radius: 50%; border: 3px solid #C0601C; box-sizing: border-box; overflow: hidden; background: #000; }
+  #stick canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+  #actions { position: fixed; pointer-events: none; width: calc(var(--b) * 3); height: calc(var(--b) * 3);
+    right: calc(var(--edge) + env(safe-area-inset-right)); top: 50%; transform: translateY(-38%); }
+  @media (orientation: portrait) {
+    #stick { top: auto; transform: none; bottom: calc(24px + env(safe-area-inset-bottom)); }
+    #actions { top: auto; transform: none; bottom: calc(18px + env(safe-area-inset-bottom)); }
   }
-  .cluster { display: flex; gap: 8px; }
-  .btn {
-    pointer-events: auto;
-    width: 56px; height: 70px; box-sizing: border-box;
-    display: flex; align-items: center; justify-content: center;
-    background: #1C1C1C; color: #FCFCFC;
-    border: 4px solid #7C7C7C; border-radius: 6px;
-    font: bold 26px/1 "Courier New", monospace;
-  }
-  .btn.jump { width: 76px; color: #FCFCFC; background: #A81000; border-color: #F83800; border-radius: 50%; font-size: 18px; }
-  .btn.knife { width: 62px; color: #FCFCFC; background: #A81000; border-color: #F83800; border-radius: 50%; font-size: 13px; }
-  .btn.chute { width: auto; height: 44px; color: #FCFCFC; border-color: #BCBCBC; border-radius: 14px; font-size: 16px; }
-  .btn.half { height: 33px; font-size: 18px; }
-  .stack { display: flex; flex-direction: column; gap: 4px; }
-  .row { display: flex; gap: 8px; }
-  .row .btn { flex: 1; padding: 0 4px; font-size: 13px; }
-  .btn.off { opacity: 0.3; }
-  .btn.music { position: fixed; top: calc(10px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
-               width: 40px; height: 34px; font-size: 18px; border-width: 3px; color: #FCFCFC; border-color: #3CBCFC; }
-  .btn.on { background: #F8B800; color: #000; opacity: 1; }
-  .cluster.actions { flex-direction: column; align-items: stretch; gap: 10px; }
-  @media (orientation: landscape) {
-    .cluster { gap: 8px; }
-    .btn { width: 54px; height: 54px; font-size: 20px; }
-    .btn.jump { width: 64px; height: 58px; font-size: 16px; }
-    .btn.half { height: 25px; font-size: 14px; }
-    .btn.knife { width: 64px; height: 46px; font-size: 13px; }
-    .cluster.actions .cluster { flex-direction: column; }
-    .btn.chute { height: 34px; font-size: 13px; }
-    .cluster.actions { gap: 8px; }
-  }
+  .act { position: absolute; pointer-events: auto; width: calc(var(--b) * 0.94); height: calc(var(--b) * 0.94);
+    box-sizing: border-box; border-radius: 50%; border: 3px solid; background: #000;
+    display: flex; align-items: center; justify-content: center; }
+  .act canvas { width: 62%; image-rendering: pixelated; }
+  .act.chute { left: var(--b); top: 0; border-color: #F0F0F0; }
+  .act.knife { left: 0; top: var(--b); border-color: #8C8C8C; }
+  .act.blanket { left: calc(var(--b) * 2); top: var(--b); border-color: #3C64FC; }
+  .act.jump { left: var(--b); top: calc(var(--b) * 2); border-color: #34B848; }
+  .act.tnt { left: calc(var(--b) * 2.25); top: calc(var(--b) * -1.35); background: #E01818; border-color: #FF7060;
+    font: bold calc(var(--b) * 0.26)/1 "Courier New", monospace; color: #1C0000; }
+  .act.on { background: #3A3A3A; }
+  .act.tnt.on { background: #FF5040; }
+  .act.off { opacity: 0.3; }
+  .btn { pointer-events: auto; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
+    background: #1C1C1C; color: #FCFCFC; border: 3px solid #3CBCFC; border-radius: 6px; font: bold 18px/1 "Courier New", monospace; }
+  .btn.music { position: fixed; top: calc(10px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: 40px; height: 34px; }
+  .btn.on { background: #F8B800; color: #000; }
 </style>
 </head>
 <body>
 <div id="game">
   <canvas id="screen" width="320" height="200" data-key="jump"
-          aria-label="Fire Tower game. Arrow keys or the on-screen arrows walk; down ducks; space or the jump button jumps; Ctrl or the shoot button fires the shotgun; hold up or down to aim up or down; Alt or the chute button pulls the parachute and packs it away again; Shift or the blanket button tosses a fire blanket on small fires just ahead, even in mid-air; T or the TNT button lobs a stick of TNT that goes off 3 seconds later. Reach the radio on the deck when its light turns green to call in a water bomber. If a leg of the tower burns through, the tower falls and the level is lost."></canvas>
+          aria-label="Fire Tower game. Arrow keys or the on-screen arrows walk; down ducks; space or the jump button jumps; Ctrl or the shoot button fires the shotgun; hold up or down to aim up or down; Alt or the chute button pulls the parachute and packs it away again; Shift or the blanket button tosses a fire blanket on small fires just ahead, even in mid-air; T or the TNT button lobs a stick of TNT that goes off 3 seconds later. Enter pauses. Reach the radio on the deck when its light turns green to call in a water bomber. If a leg of the tower burns through, the tower falls and the level is lost."></canvas>
 </div>
 <div id="pad" aria-hidden="true">
   <div class="btn music" data-key="music">&#9835;</div>
-  <div class="cluster" id="arrows">
-    <div class="btn" data-key="left">&#9664;</div>
-    <div class="stack">
-      <div class="btn half" data-key="up">&#9650;</div>
-      <div class="btn half" data-key="down">&#9660;</div>
-    </div>
-    <div class="btn" data-key="right">&#9654;</div>
-  </div>
-  <div class="cluster actions" id="actions">
-    <div class="row">
-      <div class="btn chute off" id="chuteBtn" data-key="chute">CHUTE</div>
-      <div class="btn chute" data-key="blanket">BLANKET</div>
-      <div class="btn chute" data-key="tnt">TNT</div>
-    </div>
-    <div class="cluster">
-      <div class="btn knife" data-key="knife">SHOOT</div>
-      <div class="btn jump" id="jumpBtn" data-key="jump">JUMP</div>
-    </div>
+  <div id="stick"><canvas id="stickFire" width="40" height="40"></canvas></div>
+  <div id="actions">
+    <div class="act chute off" id="chuteBtn" data-key="chute"></div>
+    <div class="act knife" data-key="knife"></div>
+    <div class="act blanket" data-key="blanket"></div>
+    <div class="act jump" data-key="jump"></div>
+    <div class="act tnt" data-key="tnt">TNT</div>
   </div>
 </div>
 <script>
 'use strict';
 
 // ---------------------------------------------------------------- constants
-const W = 320, H = 200;
+const W = 320, H = 180;                 // 16:9, so it fills a phone held sideways
 const TICK = 1000 / 18.2;              // the PC's timer interrupt rate
 const TICKS_PER_SEC = 18.2, TICKS_PER_MIN = 18.2 * 60;
 // Colours from the NES's palette. CYAN and MAGENTA keep their old names for
@@ -141,7 +124,7 @@ const CABIN_BOTTOM = ROOF_Y + 22;
 const GROUND_Y = 166;                  // flat clearing under the tower
 const CLEARING = 62;
 const DECK_Y = CABIN_BOTTOM - 1, DECK_HALF = 28;   // the catwalk round the cabin, under the windows: walkable
-const STATUS_Y = 178;
+const STATUS_Y = H;                     // no status bar now: the play area runs to the bottom
 const legSpread = y => 11 + 9 * (y - CABIN_BOTTOM) / (GROUND_Y - CABIN_BOTTOM);
 
 const WALK_SPEED = 2, GRAVITY = 0.36, JUMP_SPEED = 3.4, DOUBLE_JUMP_SPEED = 3.2;
@@ -211,9 +194,9 @@ function fitScreen() {
   let w = innerWidth, h = innerHeight;
   if (isTouch) {
     if (innerHeight >= innerWidth) {
-      h = pad.getBoundingClientRect().top;
+      h = Math.min(document.getElementById('stick').getBoundingClientRect().top, document.getElementById('actions').getBoundingClientRect().top - 10);
     } else {
-      const left = document.getElementById('arrows').getBoundingClientRect().right;
+      const left = document.getElementById('stick').getBoundingClientRect().right;
       const right = innerWidth - document.getElementById('actions').getBoundingClientRect().left;
       w = innerWidth - 2 * (Math.max(left, right) + 8);
     }
@@ -670,7 +653,7 @@ function drawStatic(sunset = false, tower = true) {
       }
     }
   }
-  // Grass on top, then dirt down to the status bar.
+  // Grass on top, then dirt down to the bottom.
   for (let x = 0; x < W; x++) {
     plot(x, ground[x], GREEN);
     plot(x, ground[x] + 1, DGREEN);
@@ -678,11 +661,6 @@ function drawStatic(sunset = false, tower = true) {
   }
 
   if (tower) drawTowerStatic();
-  if (sunset) return;
-  // Status bar: black, with a light blue frame, as NES games had it.
-  rect(0, STATUS_Y, W, H - STATUS_Y, BLACK);
-  line(0, STATUS_Y, W - 1, STATUS_Y, CYAN);
-  line(0, STATUS_Y + 1, W - 1, STATUS_Y + 1, BLUE);
 }
 function drawTowerStatic() {
   // Tower: timber legs and cross-bracing, a steel ladder up the middle.
@@ -1403,8 +1381,65 @@ function firebreakDrums() {
   return out.join(' ');
 }
 
-// The level music changes every two levels: theme, crusher, traps, and round again.
-const LEVEL_SONGS = ['theme', 'crusher', 'traps'];
+// ---- "Ridgerunner": an original, driving 80s-cartoon-anthem piece in F-sharp
+// minor at 144 bpm, written to the mood, key, chords and tone of an instrumental
+// the player liked (only those were taken, measured by analysis): verses on
+// F#m, D, E and C#m, two bars each, and a chorus that climbs D, E, F#m and lifts
+// to C# major to come round again. A synth-brass lead, a sixteenth-note
+// sequencer arpeggio, pumping eighth-note bass, a string pad and big drums.
+const RIDGE_CHORDS = [   // one chord a bar: root, then the triad
+  ['F#2', 'F#4', 'A4', 'C#5'], ['F#2', 'F#4', 'A4', 'C#5'], ['D2', 'D4', 'F#4', 'A4'], ['D2', 'D4', 'F#4', 'A4'],
+  ['E2', 'E4', 'G#4', 'B4'], ['E2', 'E4', 'G#4', 'B4'], ['C#2', 'C#4', 'E4', 'G#4'], ['C#2', 'C#4', 'E4', 'G#4'],
+  ['F#2', 'F#4', 'A4', 'C#5'], ['F#2', 'F#4', 'A4', 'C#5'], ['D2', 'D4', 'F#4', 'A4'], ['D2', 'D4', 'F#4', 'A4'],
+  ['E2', 'E4', 'G#4', 'B4'], ['E2', 'E4', 'G#4', 'B4'], ['C#2', 'C#4', 'E4', 'G#4'], ['C#2', 'C#4', 'F4', 'G#4'],
+  ['D2', 'D4', 'F#4', 'A4'], ['E2', 'E4', 'G#4', 'B4'], ['F#2', 'F#4', 'A4', 'C#5'], ['F#2', 'F#4', 'A4', 'C#5'],
+  ['D2', 'D4', 'F#4', 'A4'], ['E2', 'E4', 'G#4', 'B4'], ['C#2', 'C#4', 'F4', 'G#4'], ['C#2', 'C#4', 'F4', 'G#4']
+];
+const RIDGE_LEAD = `
+  r:4 C#5:2 C#5:2 E5:4 C#5:4    B4:4 A4:4 F#4:8
+  r:4 D5:2 D5:2 F#5:4 E5:4      D5:4 C#5:4 A4:8
+  r:4 E5:2 E5:2 G#5:4 F#5:4     E5:4 D5:4 B4:8
+  C#5:4 E5:4 G#5:6 F#5:2        E5:12 r:4
+  F#5:6 E5:2 C#5:4 A4:4         B4:4 C#5:4 A4:8
+  F#5:6 E5:2 D5:4 A4:4          B4:4 D5:4 F#5:8
+  G#5:6 F#5:2 E5:4 B4:4         C#5:4 E5:4 G#5:8
+  A5:4 G#5:4 E5:4 C#5:4         F5:4 G#5:4 C#6:8
+  A5:8 F#5:4 A5:4               B5:8 G#5:4 E5:4
+  C#6:12 B5:2 A5:2              A5:4 B5:4 C#6:8
+  D6:8 C#6:4 A5:4               B5:8 E5:4 G#5:4
+  G#5:4 F5:4 G#5:4 C#6:4        C#6:8 r:8`;
+function ridgeArps() {                     // up and down the triad in sixteenths, an octave on top
+  const out = [];
+  for (const [, a, b, c] of RIDGE_CHORDS) {
+    const top = midiOf(a) + 12;
+    for (let half = 0; half < 2; half++) for (const n of [a, b, c, top, c, b, c, top]) out.push([typeof n === 'number' ? n : midiOf(n), 1]);
+  }
+  return asTokens(out);
+}
+function ridgeBass() {                     // pumping eighths, kicking up an octave at the end of the bar
+  const out = [];
+  for (const [root] of RIDGE_CHORDS) {
+    const r = midiOf(root);
+    for (const d of [0, 0, 0, 0, 0, 0, 12, 0]) out.push([r + d, 2]);
+  }
+  return asTokens(out);
+}
+function ridgePad() {
+  return RIDGE_CHORDS.map(([, a, b, c]) => `${a}+${b}+${c}:16`).join(' ');
+}
+function ridgeDrums() {
+  const groove = 'K:2 h:2 S:2 h:2 K:2 K:2 S:2 h:2';
+  const fill = 'K:2 h:2 S:2 h:2 T:1 T:1 T:1 T:1 S:1 S:1 S:1 S:1';
+  const out = [];
+  for (let bar = 0; bar < RIDGE_CHORDS.length; bar++) {
+    const crash = bar % 8 === 0 ? 'C:0 ' : '';
+    out.push(crash + (bar % 8 === 7 ? fill : groove));
+  }
+  return out.join(' ');
+}
+
+// The level music changes every two levels: theme, crusher, traps, ridgerunner, and round again.
+const LEVEL_SONGS = ['theme', 'crusher', 'traps', 'ridge'];
 const levelSong = () => LEVEL_SONGS[Math.floor((level - 1) / 2) % LEVEL_SONGS.length];
 
 // Each song's parts, and the instrument each part plays (inst). A note can be
@@ -1418,6 +1453,8 @@ const SONGS = {
              voices: { p1: CRUSH_LEAD, p2: crushChugs(), tri: crushBass(), noise: crushDrums() } },
   traps: { loop: true, tempo: 84, inst: { p1: 'strings', p2: 'epiano', tri: 'bass' }, vol: { p1: 1.8, p2: 0.8 },
            voices: { p1: TRAP_LEAD, p2: trapArps(), tri: trapBass(), noise: trapDrums() } },
+  ridge: { loop: true, tempo: 144, inst: { p1: 'brass', p2: 'pluck', tri: 'bass', pad: 'strings' }, short: { tri: 0.16 }, vol: { p2: 0.6, pad: 0.55 },
+           voices: { p1: RIDGE_LEAD, p2: ridgeArps(), tri: ridgeBass(), pad: ridgePad(), noise: ridgeDrums() } },
   escape: { loop: false, tempo: 150, inst: { p1: 'brass', p2: 'brass', tri: 'bass' }, voices: {
     p1: 'C#5:2 E5:2 G#5:2 C#6:6 B5:2 C#6:12',
     p2: 'G#4:2 C#5:2 E5:2 G#5:6 F#5:2 G#5:12',
@@ -1517,10 +1554,10 @@ const music = {
 // leaves a tap, so a press shorter than one tick still counts.
 const keyHeld = { left: false, right: false, up: false, down: false };
 const touchHeld = { left: false, right: false, up: false, down: false, jump: false, chute: false, knife: false, blanket: false, tnt: false, music: false };
-const tapped = { help: false, start: false, left: false, right: false, up: false, down: false, jump: false, chute: false, knife: false, blanket: false, tnt: false, music: false };
+const tapped = { help: false, pause: false, start: false, left: false, right: false, up: false, down: false, jump: false, chute: false, knife: false, blanket: false, tnt: false, music: false };
 // Ctrl shoots, Alt pulls the chute, Shift throws the blanket, T drops TNT. X and P still
 // work too: on a Mac, Ctrl with an arrow is a system shortcut.
-const KEYS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Space: 'jump', Enter: 'jump',
+const KEYS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Space: 'jump', Enter: 'pause', NumpadEnter: 'pause',
                ControlLeft: 'knife', ControlRight: 'knife', AltLeft: 'chute', AltRight: 'chute', ShiftLeft: 'blanket', ShiftRight: 'blanket', KeyT: 'tnt',
                KeyP: 'chute', KeyX: 'knife', KeyK: 'knife', KeyM: 'music', KeyH: 'help' };
 
@@ -1539,9 +1576,10 @@ canvas.addEventListener('pointerdown', e => {
   speaker.wake();
   const box = canvas.getBoundingClientRect();
   const x = (e.clientX - box.left) * W / box.width, y = (e.clientY - box.top) * H / box.height;
-  if (x < HELP_BTN.w + 6 && y < HELP_BTN.h + 6) tapped.help = true;     // the H in the corner
+  const menu = title ? 'help' : 'pause';                               // the book on the title, pause in a game
+  if (x < HELP_BTN.w + 6 && y < HELP_BTN.h + 6) tapped[menu] = true;
   else if (title && !paused) tapped.start = true;
-  else if (paused) tapped.help = true;                                  // a tap anywhere goes back
+  else if (paused) tapped[menu] = true;                                 // a tap anywhere goes back
 });
 addEventListener('keyup', e => {
   const key = KEYS[e.code];
@@ -1549,7 +1587,9 @@ addEventListener('keyup', e => {
   if (key in keyHeld) keyHeld[key] = false;
 });
 
-const buttons = [...document.querySelectorAll('.btn')];
+const buttons = [...document.querySelectorAll('#pad [data-key]')];
+const stick = document.getElementById('stick'), STICK_DEADZONE = 0.22;
+let stickTouch = null, stickAt = null;
 function readTouches(e) {
   e.preventDefault();
   speaker.wake();
@@ -1559,13 +1599,33 @@ function readTouches(e) {
     document.body.classList.add('touch');
     fitScreen();
   }
-  // Which button is under each finger now; sliding between arrows works.
+  // Which button is under each finger now; sliding between buttons works. The
+  // finger that came down on the ring of fire steers from wherever it is,
+  // by its angle from the ring's middle: eight ways, so diagonals work too.
   const now = { left: false, right: false, up: false, down: false, jump: false, chute: false, knife: false, blanket: false, tnt: false, music: false };
+  if (e.type === 'touchstart') for (const t of e.changedTouches) {
+    const el = document.elementFromPoint(t.clientX, t.clientY);
+    if (el && el.closest('#stick')) stickTouch = t.identifier;
+  }
+  stickAt = null;
   for (const t of e.touches) {
+    if (t.identifier === stickTouch) {
+      const r = stick.getBoundingClientRect(), dx = (t.clientX - r.left) / r.width * 2 - 1, dy = (t.clientY - r.top) / r.height * 2 - 1;
+      stickAt = { x: Math.max(-1, Math.min(1, dx)), y: Math.max(-1, Math.min(1, dy)) };
+      if (Math.hypot(dx, dy) > STICK_DEADZONE) {
+        const a = Math.atan2(dy, dx) * 180 / Math.PI;
+        if (Math.abs(a) < 67.5) now.right = true;
+        if (Math.abs(a) > 112.5) now.left = true;
+        if (a > 22.5 && a < 157.5) now.down = true;
+        if (a < -22.5 && a > -157.5) now.up = true;
+      }
+      continue;
+    }
     const el = document.elementFromPoint(t.clientX, t.clientY);
     const btn = el && el.closest('[data-key]');
     if (btn) now[btn.dataset.key] = true;
   }
+  if (![...e.touches].some(t => t.identifier === stickTouch)) stickTouch = null;
   for (const k in now) {
     if (now[k] && !touchHeld[k]) { tapped[k] = true; codeKey(k); }
     touchHeld[k] = now[k];
@@ -1576,6 +1636,61 @@ function readTouches(e) {
 for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
   document.addEventListener(type, readTouches, { passive: false });
 }
+// The touch buttons' pictures, in pixels: the ranger leaping (jump), a canopy
+// (chute), three shells (shoot) and a folded blanket.
+const TOUCH_ICONS = {
+  jump: [['.............ww.', '............ww..', '.....tt....ww...', '....tttt..ww....', '.....ww..ww.....', '.....wwwww......',
+          '......www.......', '.....wwww.......', '....ww.www......', '...ww...ww......', '.......www......', '......ww.ww.....',
+          '.....ww...ww....', '....ww.....www..', '..www........ww.', '..w.............'], { w: '#FFFFFF', t: '#E8C890' }],
+  chute: [['.....wwwwww.....', '...wwrrwwrrww...', '..wrrrwwwwrrrw..', '.wrrrrwwwwrrrrw.', 'wwwwwwwwwwwwwwww', 'w...w......w...w',
+           '.w...w....w...w.', '..w...w..w...w..', '...w...ww...w...', '....w..ww..w....', '.....w.ww.w.....', '......wwww......'], { w: '#F4F4F4', r: '#D83C24' }],
+  knife: [['.pr..pr..pr.', 'prr.prr.prr.', 'prr.prr.prr.', 'prr.prr.prr.', 'prr.prr.prr.', 'prr.prr.prr.', 'prr.prr.prr.',
+           'yyy.yyy.yyy.', 'ooo.ooo.ooo.'], { p: '#F08070', r: '#D02818', y: '#F0C040', o: '#A07018' }],
+  blanket: [['..wwwwwwwwww..', '.wwwwwwwwwwwg.', 'wwwwwwwwwwwwgg', 'wwwwgwwwwwwwgg', 'gggggggggggggg', 'wwwwwwwwwwwwwg',
+             'wwwwwwwwwwwwgg', 'wwwwwwwwwwwwgg', 'gggggggggggggg', 'wwwwwwwwwwwwwg', 'wwwwwwwwwwwwgg', '.gggggggggggg.'], { w: '#ECEAE2', g: '#9C9890' }]
+};
+for (const [key, [rows, ink]] of Object.entries(TOUCH_ICONS)) {
+  const c = document.createElement('canvas');
+  c.width = rows[0].length;
+  c.height = rows.length;
+  const g = c.getContext('2d');
+  rows.forEach((row, j) => [...row].forEach((ch, i) => { if (ink[ch]) { g.fillStyle = ink[ch]; g.fillRect(i, j, 1, 1); } }));
+  document.querySelector(`#actions [data-key="${key}"]`).appendChild(c);
+}
+// The ring of fire under the left thumb: the old falling-heat fire effect,
+// rising from the bottom, with a brighter glow where the thumb is.
+const stickFire = document.getElementById('stickFire'), fireCtx = stickFire.getContext('2d');
+const FW = stickFire.width, FH = stickFire.height, heat = new Uint8Array(FW * FH), fireImg = fireCtx.createImageData(FW, FH);
+const FIRE_RAMP = Array.from({ length: 37 }, (_, i) => {
+  const stops = [[0, [0, 0, 0]], [0.22, [70, 8, 4]], [0.45, [190, 30, 10]], [0.65, [240, 110, 20]], [0.85, [250, 200, 60]], [1, [255, 245, 210]]];
+  const t = i / 36;
+  let k = 0;
+  while (k < stops.length - 2 && t > stops[k + 1][0]) k++;
+  const [t0, a] = stops[k], [t1, b] = stops[k + 1], f = (t - t0) / (t1 - t0);
+  return a.map((v, n) => Math.round(v + (b[n] - v) * f));
+});
+function animateStick() {
+  if (!isTouch) return;
+  for (let x = 0; x < FW; x++) heat[(FH - 1) * FW + x] = Math.random() < 0.85 ? 36 : 20;
+  for (let y = 1; y < FH; y++) for (let x = 0; x < FW; x++) {
+    const src = y * FW + x, h = heat[src];
+    const r = Math.floor(Math.random() * 3);          // the drift and the cooling go together, which makes the tongues
+    const dst = Math.max(0, Math.min(FW - 1, x - r + 1)) + (y - 1) * FW;
+    heat[dst] = Math.max(0, h - r - (Math.random() < 0.3 ? 1 : 0));
+  }
+  const px = fireImg.data;
+  for (let i = 0; i < FW * FH; i++) {
+    let v = heat[i];
+    if (stickAt) {                                     // the thumb: a hot spot
+      const dx = (i % FW) / FW * 2 - 1 - stickAt.x, dy = Math.floor(i / FW) / FH * 2 - 1 - stickAt.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 0.3) v = Math.min(36, v + Math.round(16 * (1 - d / 0.3)));
+    }
+    const [r, g, b] = FIRE_RAMP[v];
+    px[i * 4] = r; px[i * 4 + 1] = g; px[i * 4 + 2] = b; px[i * 4 + 3] = 255;
+  }
+  fireCtx.putImageData(fireImg, 0, 0);
+}
 document.addEventListener('gesturestart', e => e.preventDefault());
 document.addEventListener('contextmenu', e => e.preventDefault());
 
@@ -1584,7 +1699,7 @@ document.addEventListener('contextmenu', e => e.preventDefault());
 // chute, B or LB throws the blanket, RB drops TNT, Menu pauses with the help, View
 // switches music. Read once a frame; a press leaves a tap like a key does.
 const padHeld = { left: false, right: false, up: false, down: false };
-const PAD_BUTTONS = { 0: 'jump', 1: 'blanket', 2: 'knife', 3: 'chute', 4: 'blanket', 5: 'tnt', 6: 'chute', 7: 'knife', 8: 'music', 9: 'help' };
+const PAD_BUTTONS = { 0: 'jump', 1: 'blanket', 2: 'knife', 3: 'chute', 4: 'blanket', 5: 'tnt', 6: 'chute', 7: 'knife', 8: 'music', 9: 'pause' };
 const PAD_DIRS = { 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
 const STICK_DEAD = 0.5;
 let usingPad = false, padWas = {};
@@ -1611,8 +1726,9 @@ function readPad() {
     if (padWas[k]) continue;
     usingPad = true;
     apu.wake();
-    if (k === 'jump' && paused) tapped.help = true;        // A goes back from the help, like a tap
-    else if (k === 'help' && title && !paused) tapped.start = true;   // Menu starts from the title
+    if (k === 'jump' && paused) tapped[title ? 'help' : 'pause'] = true;   // A goes back, like a tap
+    else if (k === 'pause' && title) tapped[paused ? 'help' : 'start'] = true;   // Menu starts from the title
+    else if (k === 'blanket' && title) tapped.help = true;                  // B shows the controls on the title
     else tapped[k] = true;
   }
   padWas = pressed;
@@ -1675,31 +1791,45 @@ const BOOK = ['oooooooooo.',
               'oSCCCCCCCWo',
               'oSWWWWWWWWo',
               '.oooooooooo'];
+// In a game the same corner holds a pause button: two bars.
+const PAUSE_ICON = ['oooooooooo.', 'oSSSSSSSSSo', 'oSWWSSWWSSo', 'oSWWSSWWSSo', 'oSWWSSWWSSo', 'oSWWSSWWSSo', 'oSWWSSWWSSo', 'oSWWSSWWSSo', 'oSWWSSWWSSo', 'oSSSSSSSSSo', '.oooooooooo'];
+function drawPauseButton() {
+  const ink = { o: BLACK, S: paused ? DGREY : tone('2C2C34'), W: paused ? YELLOW : LGREY };
+  PAUSE_ICON.forEach((row, j) => [...row].forEach((ch, i) => { if (ch !== '.') plot(HELP_BTN.x + i, HELP_BTN.y + j, ink[ch]); }));
+}
+// The pause in a game: just a word, and how to carry on.
+function drawPaused() {
+  rect(96, 66, W - 192, 40, BLACK);
+  for (const [x0, y0, x1, y1] of [[96, 66, W - 97, 66], [96, 105, W - 97, 105], [96, 66, 96, 105], [W - 97, 66, W - 97, 105]]) line(x0, y0, x1, y1, CYAN);
+  const go = usingPad ? 'START' : isTouch ? 'TAP' : 'ENTER';
+  text('PAUSED', (W - 35) >> 1, 74, YELLOW);
+  text(go + ' TO PLAY', (W - ((go.length + 8) * 6 - 1)) >> 1, 90, CYAN);
+}
 function drawHelpButton() {
   const ink = { o: BLACK, S: tone('6A1A10'), C: paused ? tone('D83C24') : tone('B02A18'), Q: paused ? YELLOW : PALEY, W: LGREY };
   BOOK.forEach((row, j) => [...row].forEach((ch, i) => { if (ch !== '.') plot(HELP_BTN.x + i, HELP_BTN.y + j, ink[ch]); }));
 }
-// The help: just what each button does, for whatever the player is using.
+// The controls page, on the title only: what each button does, for whatever the player is using.
 function drawHelp() {
   rect(14, 18, W - 28, 152, BLACK);
   for (const [x0, y0, x1, y1] of [[14, 18, W - 15, 18], [14, 169, W - 15, 169], [14, 18, 14, 169], [W - 15, 18, W - 15, 169]]) line(x0, y0, x1, y1, CYAN);
   const rows = usingPad ? [
     ['STICK', 'WALK AND CLIMB'], ['STICK V', 'DUCK'], ['A', 'JUMP. AGAIN IN THE AIR: DOUBLE'], ['X OR RT', 'SHOOT. HOLD ^ OR V TO AIM'],
-    ['Y OR LT', 'PARACHUTE OPEN OR PACKED'], ['B OR LB', 'FIRE BLANKET'], ['RB', 'TNT. GOES OFF IN 3 SECONDS'], ['VIEW', 'MUSIC ON OR OFF'], ['MENU', 'THIS PAGE']
+    ['Y OR LT', 'PARACHUTE OPEN OR PACKED'], ['B OR LB', 'FIRE BLANKET'], ['RB', 'TNT. GOES OFF IN 3 SECONDS'], ['VIEW', 'MUSIC ON OR OFF'], ['MENU', 'PAUSE']
   ] : isTouch ? [
-    ['< >', 'WALK'], ['^ V', 'CLIMB. V ALSO DUCKS'], ['JUMP', 'JUMP. AGAIN IN THE AIR: DOUBLE'], ['SHOOT', 'SHOOT. HOLD ^ OR V TO AIM'],
-    ['CHUTE', 'PARACHUTE OPEN OR PACKED'], ['BLANKET', 'FIRE BLANKET'], ['TNT', 'TNT. GOES OFF IN 3 SECONDS'], ['NOTE', 'MUSIC ON OR OFF'], ['BOOK', 'THIS PAGE']
+    ['RING', 'WALK, CLIMB, DUCK'], ['GREEN', 'JUMP. AGAIN IN THE AIR: DOUBLE'], ['GREY', 'SHOOT. HOLD ^ OR V TO AIM'],
+    ['WHITE', 'PARACHUTE OPEN OR PACKED'], ['BLUE', 'FIRE BLANKET'], ['RED', 'TNT. GOES OFF IN 3 SECONDS'], ['NOTE', 'MUSIC ON OR OFF'], ['CORNER', 'PAUSE']
   ] : [
     ['< >', 'WALK'], ['^ V', 'CLIMB. V ALSO DUCKS'], ['SPACE', 'JUMP. AGAIN IN THE AIR: DOUBLE'], ['CTRL', 'SHOOT. HOLD ^ OR V TO AIM'],
-    ['ALT', 'PARACHUTE OPEN OR PACKED'], ['SHIFT', 'FIRE BLANKET'], ['T', 'TNT. GOES OFF IN 3 SECONDS'], ['M', 'MUSIC ON OR OFF'], ['H', 'THIS PAGE']
+    ['ALT', 'PARACHUTE OPEN OR PACKED'], ['SHIFT', 'FIRE BLANKET'], ['T', 'TNT. GOES OFF IN 3 SECONDS'], ['M', 'MUSIC ON OR OFF'], ['ENTER', 'PAUSE']
   ];
-  centered('PAUSED', 26, YELLOW);
+  centered('CONTROLS', 26, YELLOW);
   rows.forEach(([button, does], i) => {
     const y = 40 + i * 12;
     text(button, 92 - button.length * 6, y, YELLOW);
     text(does, 104, y, WHITE);
   });
-  centered(usingPad ? 'A OR MENU TO GO BACK' : isTouch ? 'TAP TO GO BACK' : 'H TO GO BACK', 152, CYAN);
+  centered(usingPad ? 'A OR B TO GO BACK' : isTouch ? 'TAP TO GO BACK' : 'H TO GO BACK', 152, CYAN);
 }
 // Up, up, down, down, right, right, left, left: no damage and endless shells.
 let god = false, codeSeq = '';
@@ -3462,7 +3592,7 @@ function titleTick() {
   puffs = puffs.filter(q => q.life > 0);
   if (titleHold) titleHold = false;               // that press only let the sound in
   else if (tapped.music) music.toggle();
-  else if (tapped.jump || tapped.start) return startGame();
+  else if (tapped.jump || tapped.start || tapped.pause) return startGame();
   if (music.on && !music.name && apu.ctx) music.play('title');
 }
 const soundLocked = () => !apu.ctx || apu.ctx.state !== 'running';
@@ -3519,7 +3649,7 @@ function drawLogo() {
     plot(x, y, c);
   }
 }
-const TITLE_DROP = 22, SMOKER = { x: 46, top: 155, s: 3 };
+const TITLE_DROP = 2, SMOKER = { x: 46, top: 135, s: 3 };
 function drawTitle() {
   frame.fill(SET1, 0, W * TITLE_DROP);
   frame.set(sunsetScenery.subarray(0, W * (H - TITLE_DROP)), W * TITLE_DROP);
@@ -3555,9 +3685,9 @@ function drawTitle() {
     rect(q.x - (q.size >> 1), q.y, q.size, q.size, c);
   }
   drawLogo();
-  if (god) text('GOD MODE', 4, 190, titleT & 8 ? YELLOW : WHITE);
+  if (god) text('GOD MODE', 4, 172, titleT & 8 ? YELLOW : WHITE);
   const prompt = usingPad ? 'PRESS A' : isTouch ? 'TAP TO START' : 'ENTER';
-  centered(prompt, 184, titleT & 8 ? YELLOW : WHITE);
+  centered(prompt, 172, titleT & 8 ? YELLOW : WHITE);
   if (soundLocked() && music.on) drawMuted(W - 15, 5);
   drawHelpButton();
   if (paused) drawHelp();
@@ -3638,7 +3768,7 @@ function updateTruck(tr) {
 }
 
 function tick() {
-  if (tapped.help) {
+  if (title ? tapped.help : tapped.pause) {   // the controls on the title; in a game, just a pause
     paused = !paused;
     speaker.whistle(paused ? 880 : 1175);
   }
@@ -4440,6 +4570,33 @@ function drawFireball(fb) {
   }
 }
 
+// The bottom corners: a little truck and the seconds until it comes, bottom
+// left; a flame and how much of the forest is burning, bottom right.
+const TRUCK_ICON = ['......rrrr....', '.....rbbbr....', 'rrrrrrbbbrrrr.', 'rwwwwwwwwwwwwr', 'rrrrrrrrrrrrrr', '.kkk......kkk.', 'kkgkk....kkgkk', '.kkk......kkk.'];
+const FLAME_ICON = ['...o...', '..oo..o', '..oyo.o', '.oyyoo.', '.oyyyo.', 'oyywyyo', 'oyywwyo', 'oywwwyo', '.oywyo.', '..rrr..'];
+function drawIcon(rows, x, y, ink, flip = false) {
+  const w = rows[0].length;
+  for (const shadow of [true, false]) rows.forEach((row, j) => [...row].forEach((ch, i) => {
+    if (ch === '.') return;
+    const px = x + (flip ? w - 1 - i : i);
+    if (shadow) plot(px + 1, y + j + 1, BLACK); else plot(px, y + j, ink[ch]);
+  }));
+}
+function shadowText(s, x, y, c) {
+  text(s, x + 1, y + 1, BLACK);
+  text(s, x, y, c);
+}
+function drawCornerHud() {
+  const p = player, here = truck && truck.state !== 'driving';
+  const secs = Math.ceil(Math.max(0, truckDue() - clock) / TICKS_PER_SEC);
+  if (!here || p.age & 4) drawIcon(TRUCK_ICON, 4, H - 12, { r: TRUCK_PAINT[0], b: GLASS_LIT, w: WHITE, k: TYRE, g: RIM });
+  shadowText(String(secs), 21, H - 11, here ? (p.age & 4 ? YELLOW : WHITE) : WHITE);
+  const pct = Math.round(100 * lit / trees.length) + '%', tx = W - 4 - (pct.length * 6 - 1);
+  drawIcon(FLAME_ICON, tx - 10, H - 14, { o: ORANGE, y: YELLOW, w: PALEY, r: RED }, (p.age >> 1) & 1);
+  shadowText(pct, tx, H - 11, ORANGE);
+  if (god) { const g = 'GOD MODE'; shadowText(g, Math.round((W - (g.length * 6 - 1)) / 2), H - 11, p.age & 8 ? YELLOW : WHITE); }
+}
+
 // Hearts and shells, top right, over the sky, each with a dark shadow so it reads against anything.
 function drawHud() {
   const p = player, left = MAX_BURNS - p.burns, hx = W - 4 - (MAX_BURNS * 7 - 2), sx = W - 4 - (SHELLS * 4 - 2);
@@ -4499,15 +4656,7 @@ function draw() {
 
   drawHud();
 
-  // Status bar: the truck and the level on the left, the fire on the right.
-  const row1 = STATUS_Y + 4, row2 = STATUS_Y + 13;
-  if (truck && truck.state !== 'driving') text('TRUCK HERE', 8, row1, p.age & 4 ? WHITE : CYAN);
-  else text('TRUCK ' + clockText(Math.max(0, truckDue() - clock)), 8, row1, WHITE);
-  text('LEVEL ' + level, 8, row2, CYAN);
-  const ablaze = 'ABLAZE ' + Math.round(100 * lit / trees.length) + '%';
-  text(ablaze, W - 8 - (ablaze.length * 6 - 1), row1, ORANGE);
-  const note = god ? 'GOD MODE' : 'CHUTES: ALWAYS';
-  text(note, W - 8 - (note.length * 6 - 1), row2, god ? (p.age & 8 ? YELLOW : WHITE) : CYAN);
+  drawCornerHud();
 
   if (p.state === 'dead' && p.age > RESTART_DELAY) {
     centered(usingPad ? 'PRESS A' : isTouch ? 'TAP JUMP' : 'PRESS SPACE', 92, WHITE);
@@ -4516,8 +4665,8 @@ function draw() {
   } else if (banner) {
     centered(banner.text, 92, banner.c);
   }
-  drawHelpButton();
-  if (paused) drawHelp();
+  drawPauseButton();
+  if (paused) drawPaused();
 
   if (chuteShown !== p.hasChute) {     // dim the touch CHUTE button until there is one
     chuteShown = p.hasChute;
@@ -4536,7 +4685,7 @@ function loop(now) {
   let ticked = false;
   readPad();
   while (owed >= TICK) { tick(); owed -= TICK; ticked = true; }
-  if (ticked) draw();
+  if (ticked) { draw(); animateStick(); }
   requestAnimationFrame(loop);
 }
 respawn();
