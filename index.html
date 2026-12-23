@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="theme-color" content="#000000">
 <title>Fire Tower</title>
-<meta name="claude:search" content="A retro arcade game with 16-bit pixel art in the flat, cinematic style of Another World and SNES-style sampled music with echo. A forest ranger on a fire lookout tower dodges fireballs from a spreading forest fire, smothers small fires with a fire blanket, and blasts a shotgun at bears, eagles, wolves, rattlesnakes, a moose with flaming antlers and a psychic sasquatch, then escapes to an off-road rescue truck. Double jumps, a walkable catwalk, parachutes, exploding fuel drums, a water-bombing plane, and a tower that topples if a leg burns through. Arrow keys, space, Ctrl, Alt and Shift, or touch buttons.">
+<meta name="claude:search" content="A retro arcade game with 16-bit pixel art in the flat, cinematic style of Another World and SNES-style sampled music with echo. A forest ranger on a fire lookout tower dodges fireballs from a spreading forest fire, smothers small fires with a fire blanket, and blasts a shotgun at bears, eagles, wolves, rattlesnakes, a moose with flaming antlers and a psychic sasquatch, then escapes to an off-road rescue truck. Double jumps, a walkable catwalk, parachutes, exploding fuel drums, a radio on the deck that calls in a water bomber, sticks of TNT, and a tower that falls apart and blows up if a leg burns through. Arrow keys, space, Ctrl, Alt, Shift and T, a game controller, or touch buttons.">
 <style>
   html, body {
     margin: 0; height: 100%; background: #000; overflow: hidden;
@@ -66,7 +66,7 @@
 <body>
 <div id="game">
   <canvas id="screen" width="320" height="200" data-key="jump"
-          aria-label="Fire Tower game. Arrow keys or the on-screen arrows walk; down ducks; space or the jump button jumps; Ctrl or the shoot button fires the shotgun; hold up or down to aim up or down; Alt or the chute button pulls the parachute and packs it away again; Shift or the blanket button throws a fire blanket on small fires just ahead."></canvas>
+          aria-label="Fire Tower game. Arrow keys or the on-screen arrows walk; down ducks; space or the jump button jumps; Ctrl or the shoot button fires the shotgun; hold up or down to aim up or down; Alt or the chute button pulls the parachute and packs it away again; Shift or the blanket button tosses a fire blanket on small fires just ahead, even in mid-air; T or the TNT button lobs a stick of TNT that goes off 3 seconds later. Reach the radio on the deck when its light turns green to call in a water bomber. If a leg of the tower burns through, the tower falls and the level is lost."></canvas>
 </div>
 <div id="pad" aria-hidden="true">
   <div class="btn music" data-key="music">&#9835;</div>
@@ -82,6 +82,7 @@
     <div class="row">
       <div class="btn chute off" id="chuteBtn" data-key="chute">CHUTE</div>
       <div class="btn chute" data-key="blanket">BLANKET</div>
+      <div class="btn chute" data-key="tnt">TNT</div>
     </div>
     <div class="cluster">
       <div class="btn knife" data-key="knife">SHOOT</div>
@@ -151,8 +152,8 @@ const BURN_TICKS = 18.2 * 45;          // how long a tree burns before it is a c
 const FIREBALL_GRAVITY = 0.08, FIREBALL_RADIUS = 2, MAX_FIREBALLS = 8;
 let FIREBALL_AIM = 0.25;                // share of fireballs aimed at the ranger; the rest land anywhere on the roof
 let FIREBALL_RATE = 0.02;              // chance per tick of a fireball for each 100% of the forest burning right now
-const LEVEL_STEP = 1.33;               // each level up to the 4th: fireballs 33% bigger and more numerous
-const MAX_FIREBALL_LEVEL = 4;          // ...and no more after that
+const FIREBALL_SIZE = 1.5;             // always medium: a radius of 3
+const LEVEL_STEP = 1.1;                // each level, fireballs 10% faster and 10% more frequent
 const JUMPS_FOR_CHUTE = 3;
 const CHUTE_SINK = 1.3, CHUTE_STEER = 1.3;
 
@@ -163,8 +164,14 @@ const DRUM_FUSE = 36, DRUM_BLAST = 26, DRUM_HIT_SPEED = 1.6, MAX_DRUMS = 8;
 const DRUM_KICK = 2.2, DRUM_SLASH = 3.2;
 // Supplies come down by parachute: a first-aid kit every 10-15 s, fuel drums when they run low.
 const AID_EVERY = [10, 15], AID_LASTS = 14, DRUM_DROP_EVERY = [16, 22], DRUM_STOCK = 4;
-// A radio every 10-20 s: pick it up and an air tanker water-bombs a quarter of the burning trees.
+// The radio sits on the deck. Every 10-20 s it picks up a signal and its light
+// goes from red to green, and stays green until the ranger reaches it; then an
+// air tanker water-bombs a quarter of the burning trees, and the tower first
+// if more than a tenth of it is alight.
 const RADIO_EVERY = [10, 20], DOUSE_SHARE = 0.25, PLANE_SPEED = 3.2, PLANE_Y = 20;
+const RADIO_X = TOWER_X + 22, TOWER_ABLAZE = 0.1;
+// TNT: two sticks a life. Lobbed a little way ahead, they go off 3 s later.
+const TNT_STICKS = 2, TNT_FUSE = Math.round(3 * 18.2), TNT_LOB = [1.3, -1.8];
 // The shotgun: ten shells a level, seven pellets a shot. Every second pellet that lands costs a heart.
 const AMMO_GIVES = 6;
 // Boxes of shells turn up on the deck, under the two windows.
@@ -1179,6 +1186,15 @@ const speaker = {
     apu.sfx('sfxNoise', decay(0.9, 0.12, 0.5, 4, 0.7), 2);
     apu.sfx('sfxPulse', [[0, 0.12], [1175, 0.06], [0, 0.03], [1175, 0.06], [0, 0.03], [1568, 0.14]], 2, { duty: 0.5 });
   },
+  // The radio picking up a signal: a burst of static, then two short square-wave beeps.
+  beep() {
+    apu.sfx('sfxNoise', decay(0.85, 0.08, 0.35, 3, 0.6), 1);
+    apu.sfx('sfxPulse', [[0, 0.07], [2093, 0.07, 0.6], [0, 0.05], [2093, 0.07, 0.6]], 1, { duty: 0.5 });
+  },
+  crack() {
+    apu.sfx('sfxNoise', [[0.95, 0.02, 1], ...decay(0.2, 0.3, 0.9, 8, 0.03)], 3);
+    apu.sfx('sfxPulse', sweep(220, 50, 0.12, 0.8, 5), 3, { duty: 0.125 });
+  },
   splash() { apu.sfx('sfxNoise', decay(0.6, 0.45, 0.8, 10, 0.15), 2); },
   fuse() { apu.sfx('sfxNoise', Array.from({ length: 14 }, (_, i) => [0.9, 0.012, 0.5 - i * 0.03]), 1, { short: true }); },
   heal() { apu.sfx('sfxPulse', [659, 784, 988, 1319, 1568].map((f, i) => [f, i === 4 ? 0.2 : 0.05, 0.8]), 2, { duty: 0.5 }); },
@@ -1500,12 +1516,12 @@ const music = {
 // Keyboard and touch each keep their own "held" set; a press of either also
 // leaves a tap, so a press shorter than one tick still counts.
 const keyHeld = { left: false, right: false, up: false, down: false };
-const touchHeld = { left: false, right: false, up: false, down: false, jump: false, chute: false, knife: false, blanket: false, music: false };
-const tapped = { help: false, start: false, left: false, right: false, up: false, down: false, jump: false, chute: false, knife: false, blanket: false, music: false };
-// Ctrl shoots, Alt pulls the chute, Shift throws the blanket. X and P still
+const touchHeld = { left: false, right: false, up: false, down: false, jump: false, chute: false, knife: false, blanket: false, tnt: false, music: false };
+const tapped = { help: false, start: false, left: false, right: false, up: false, down: false, jump: false, chute: false, knife: false, blanket: false, tnt: false, music: false };
+// Ctrl shoots, Alt pulls the chute, Shift throws the blanket, T drops TNT. X and P still
 // work too: on a Mac, Ctrl with an arrow is a system shortcut.
 const KEYS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Space: 'jump', Enter: 'jump',
-               ControlLeft: 'knife', ControlRight: 'knife', AltLeft: 'chute', AltRight: 'chute', ShiftLeft: 'blanket', ShiftRight: 'blanket',
+               ControlLeft: 'knife', ControlRight: 'knife', AltLeft: 'chute', AltRight: 'chute', ShiftLeft: 'blanket', ShiftRight: 'blanket', KeyT: 'tnt',
                KeyP: 'chute', KeyX: 'knife', KeyK: 'knife', KeyM: 'music', KeyH: 'help' };
 
 addEventListener('keydown', e => {
@@ -1544,7 +1560,7 @@ function readTouches(e) {
     fitScreen();
   }
   // Which button is under each finger now; sliding between arrows works.
-  const now = { left: false, right: false, up: false, down: false, jump: false, chute: false, knife: false, blanket: false, music: false };
+  const now = { left: false, right: false, up: false, down: false, jump: false, chute: false, knife: false, blanket: false, tnt: false, music: false };
   for (const t of e.touches) {
     const el = document.elementFromPoint(t.clientX, t.clientY);
     const btn = el && el.closest('[data-key]');
@@ -1564,11 +1580,11 @@ document.addEventListener('gesturestart', e => e.preventDefault());
 document.addEventListener('contextmenu', e => e.preventDefault());
 
 // Game controllers (an Xbox pad, or anything the browser maps to the standard
-// layout): the stick or D-pad moves, A jumps, X or RT shoots, Y, RB or LT pulls
-// the chute, B or LB throws the blanket, Menu pauses with the help, View
+// layout): the stick or D-pad moves, A jumps, X or RT shoots, Y or LT pulls the
+// chute, B or LB throws the blanket, RB drops TNT, Menu pauses with the help, View
 // switches music. Read once a frame; a press leaves a tap like a key does.
 const padHeld = { left: false, right: false, up: false, down: false };
-const PAD_BUTTONS = { 0: 'jump', 1: 'blanket', 2: 'knife', 3: 'chute', 4: 'blanket', 5: 'chute', 6: 'chute', 7: 'knife', 8: 'music', 9: 'help' };
+const PAD_BUTTONS = { 0: 'jump', 1: 'blanket', 2: 'knife', 3: 'chute', 4: 'blanket', 5: 'tnt', 6: 'chute', 7: 'knife', 8: 'music', 9: 'help' };
 const PAD_DIRS = { 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
 const STICK_DEAD = 0.5;
 let usingPad = false, padWas = {};
@@ -1636,7 +1652,7 @@ const EAGLES_MAX = 4, EAGLE_GAP = 5;           // eagles in the sky at once; sec
 // Fewer as they're shot down: no more than 3 after 5 kills, 2 after 10, and none at all after 15.
 const eagleCap = () => (eaglesDown >= 15 ? 0 : eaglesDown >= 10 ? 2 : eaglesDown >= 5 ? 3 : EAGLES_MAX);
 let titleHold = false, titleHeldOnce = false;   // the press that let the sound in doesn't also start the game
-let drums, drops, blasts, shake = 0, nextAid, nextDrum, nextRadio, nextAmmo = null, plane, pellets, fireFront, shotId = 0;
+let drums, drops, blasts, shake = 0, nextAid, nextDrum, nextRadio, radioLive = false, radioT = 0, plane, pellets, fireFront, shotId = 0;
 // What has hurt the ranger, for tuning: 'animal', 'fire' or 'blast'; deaths by what came last.
 const harm = {};
 let lastHarm = { src: 'fall', at: -999 };
@@ -1669,17 +1685,17 @@ function drawHelp() {
   for (const [x0, y0, x1, y1] of [[14, 18, W - 15, 18], [14, 169, W - 15, 169], [14, 18, 14, 169], [W - 15, 18, W - 15, 169]]) line(x0, y0, x1, y1, CYAN);
   const rows = usingPad ? [
     ['STICK', 'WALK AND CLIMB'], ['STICK V', 'DUCK'], ['A', 'JUMP. AGAIN IN THE AIR: DOUBLE'], ['X OR RT', 'SHOOT. HOLD ^ OR V TO AIM'],
-    ['Y, RB, LT', 'PARACHUTE OPEN OR PACKED'], ['B OR LB', 'FIRE BLANKET'], ['VIEW', 'MUSIC ON OR OFF'], ['MENU', 'THIS PAGE']
+    ['Y OR LT', 'PARACHUTE OPEN OR PACKED'], ['B OR LB', 'FIRE BLANKET'], ['RB', 'TNT. GOES OFF IN 3 SECONDS'], ['VIEW', 'MUSIC ON OR OFF'], ['MENU', 'THIS PAGE']
   ] : isTouch ? [
     ['< >', 'WALK'], ['^ V', 'CLIMB. V ALSO DUCKS'], ['JUMP', 'JUMP. AGAIN IN THE AIR: DOUBLE'], ['SHOOT', 'SHOOT. HOLD ^ OR V TO AIM'],
-    ['CHUTE', 'PARACHUTE OPEN OR PACKED'], ['BLANKET', 'FIRE BLANKET'], ['NOTE', 'MUSIC ON OR OFF'], ['BOOK', 'THIS PAGE']
+    ['CHUTE', 'PARACHUTE OPEN OR PACKED'], ['BLANKET', 'FIRE BLANKET'], ['TNT', 'TNT. GOES OFF IN 3 SECONDS'], ['NOTE', 'MUSIC ON OR OFF'], ['BOOK', 'THIS PAGE']
   ] : [
     ['< >', 'WALK'], ['^ V', 'CLIMB. V ALSO DUCKS'], ['SPACE', 'JUMP. AGAIN IN THE AIR: DOUBLE'], ['CTRL', 'SHOOT. HOLD ^ OR V TO AIM'],
-    ['ALT', 'PARACHUTE OPEN OR PACKED'], ['SHIFT', 'FIRE BLANKET'], ['M', 'MUSIC ON OR OFF'], ['H', 'THIS PAGE']
+    ['ALT', 'PARACHUTE OPEN OR PACKED'], ['SHIFT', 'FIRE BLANKET'], ['T', 'TNT. GOES OFF IN 3 SECONDS'], ['M', 'MUSIC ON OR OFF'], ['H', 'THIS PAGE']
   ];
   centered('PAUSED', 26, YELLOW);
   rows.forEach(([button, does], i) => {
-    const y = 44 + i * 13;
+    const y = 40 + i * 12;
     text(button, 92 - button.length * 6, y, YELLOW);
     text(does, 104, y, WHITE);
   });
@@ -1698,7 +1714,7 @@ function codeKey(k) {
   banner = { text: god ? 'GOD MODE ON' : 'GOD MODE OFF', c: YELLOW, ticks: 40 };
 }
 const stains = new Map();              // "x,y" -> colour; stays between lives
-const levelScale = () => Math.pow(LEVEL_STEP, Math.min(level, MAX_FIREBALL_LEVEL) - 1);
+const levelScale = () => Math.pow(LEVEL_STEP, level - 1);
 const truckDue = () => (TRUCK_SECONDS + TRUCK_DELAY_PER_LEVEL * (level - 1)) * TICKS_PER_SEC;
 const ALIVE = ['roof', 'deck', 'ground', 'falling', 'chute', 'ladder'];
 const onFloor = s => s === 'roof' || s === 'deck' || s === 'ground';    // standing (or jumping) on something
@@ -1716,7 +1732,7 @@ function respawn() {
   player = { state: 'roof', x: TOWER_X, y: ROOF_Y, vx: 0, vy: 0, kx: 0, air: false, jumps: 0, heel: 0,
              blaze: 0, invulnerable: 0, burns: 0, hasChute: true, chuteArmed: false, exploded: false, beenDown: false,
              facing: 1, walking: false, age: 0, ladderT: 0, slash: 0, slashCooldown: 0, slashHit: [],
-             stab: 'side', duck: false, lift: 0, liftDir: 0, shells: SHELLS, landT: 0, pumpT: 0, blanket: null, throwT: 0 };
+             stab: 'side', duck: false, lift: 0, liftDir: 0, shells: SHELLS, tnt: TNT_STICKS, landT: 0, pumpT: 0, blanket: null, throwT: 0 };
   bits = [];
   fireballs = [];
   towerFires = [];
@@ -1737,7 +1753,8 @@ function respawn() {
   nextAid = secs(AID_EVERY);
   nextDrum = secs(DRUM_DROP_EVERY);
   nextRadio = secs(RADIO_EVERY);
-  nextAmmo = null;
+  radioLive = false;
+  radioT = 0;
   plane = null;
   pellets = [];
   fireFront = 2;                        // a few trees already burning
@@ -1930,9 +1947,14 @@ function spreadTowerFire(f) {
 
 // ---------------------------------------------------------------- the tower coming down
 // When more than half of one support leg's height is in flames, the tower
-// topples that way, pivoting on that leg's footing, and lies burning across
-// the forest. Anyone on it is thrown off; anything under it is crushed.
-const LEG_BURNT = 0.5, TOPPLE_PUSH = 0.0028, TOPPLE_WOBBLE = 10;
+// comes down, and the ranger has lost. The burning leg breaks in two and falls;
+// then the cabin, deck and roof tear off the other leg, crash to the ground,
+// break apart and blow up, and the leg left standing falls towards the ranger.
+// It's all drawn from the standing tower's own pixels (towerPix), cut into
+// pieces (pieceOf) that each move and turn on their own.
+const LEG_BURNT = 0.5, COLLAPSE_WOBBLE = 10, TOP_LINE = DECK_Y + 3, LEG_SPLIT = Math.round((DECK_Y + 3 + GROUND_Y) / 2);
+const WRECK_FUSE = 20, LOST_AFTER = 36, WRECK_BLAST = 30;
+const pieceOf = new Uint8Array(W * H);
 function legBurning(side) {
   const len = GROUND_Y - CABIN_BOTTOM, cover = new Uint8Array(len);
   for (const f of towerFires) {
@@ -1942,17 +1964,57 @@ function legBurning(side) {
   }
   return cover.reduce((n, c) => n + c, 0) / len;
 }
-// Where a point of the standing tower (x, y) is, with the tower tipped over by the angle so far.
-function toppled(x, y) {
-  const c = collapse, th = c.dir * c.ang, dx = x - c.px, dy = y - c.py;
-  return { x: c.px + dx * Math.cos(th) - dy * Math.sin(th), y: c.py + dx * Math.sin(th) + dy * Math.cos(th) };
+// The pieces: 1 the top (cabin, deck and roof), 2 and 3 the burning leg above
+// and below where it breaks, 4 the other leg (with the ladder), and 5-10 the
+// top once it has smashed: three across and two down.
+function pieceAt(x, y, dir) {
+  if (y <= TOP_LINE) return 1;
+  const side = x < TOWER_X ? -1 : x > TOWER_X ? 1 : -dir;
+  return side === dir ? (y < LEG_SPLIT ? 2 : 3) : 4;
 }
-// The points that hit the ground first as it goes over.
-const TOWER_CORNERS = [[-ROOF_HALF, ROOF_Y], [ROOF_HALF, ROOF_Y], [-DECK_HALF, DECK_Y], [DECK_HALF, DECK_Y], [8, ROOF_Y - 8]].map(([dx, y]) => [TOWER_X + dx, y]);
+const fragmentAt = (x, y) => 5 + (x < TOWER_X - 10 ? 0 : x <= TOWER_X + 10 ? 1 : 2) + (y < (ROOF_Y + DECK_Y) / 2 ? 0 : 3);
+function makePiece(id) {
+  const px = [];
+  let sx = 0, sy = 0, x0 = W, x1 = 0, y0 = H, y1 = 0, ext = [];
+  for (let y = TOWER_BOX.y0; y <= TOWER_BOX.y1; y++) for (let x = TOWER_BOX.x0; x <= TOWER_BOX.x1; x++) {
+    if (pieceOf[y * W + x] !== id) continue;
+    px.push([x, y]);
+    sx += x; sy += y;
+    if (x < x0) { x0 = x; ext[0] = [x, y]; }
+    if (x > x1) { x1 = x; ext[1] = [x, y]; }
+    if (y < y0) { y0 = y; ext[2] = [x, y]; }
+    if (y > y1) { y1 = y; ext[3] = [x, y]; }
+  }
+  if (!px.length) return null;
+  const step = Math.max(1, Math.floor(px.length / 80));
+  const cx = sx / px.length, cy = sy / px.length;
+  return { id, cx, cy, x: cx, y: cy, ang: 0, vx: 0, vy: 0, va: 0, mode: 'still', grace: 0,
+           samples: px.filter((_, i) => i % step === 0).concat(ext), x0, x1, y0, y1 };
+}
+// Where a point (sx, sy) of the standing tower is now, carried by its piece.
+function placed(q, sx, sy) {
+  const c = Math.cos(q.ang), s = Math.sin(q.ang), dx = sx - q.cx, dy = sy - q.cy;
+  return { x: q.x + dx * c - dy * s, y: q.y + dx * s + dy * c };
+}
+const groundUnder = x => groundAt(Math.max(0, Math.min(W - 1, Math.round(x))));
+function touching(q) {
+  for (const [sx, sy] of q.samples) {
+    const w = placed(q, sx, sy);
+    if (w.y >= groundUnder(w.x) - 0.5) return true;
+  }
+  return false;
+}
+// A leg pivoting on its footing (hx, hy), going over towards dir.
+function hinge(q, dir, hx, hy) {
+  Object.assign(q, { mode: 'hinge', dir, hx, hy, va: 0.01 });
+  q.samples = q.samples.filter(([sx, sy]) => sy < groundUnder(sx) - 3 && Math.hypot(sx - hx, sy - hy) > 8);
+}
 function startCollapse(dir) {
-  const px = TOWER_X + dir * legSpread(GROUND_Y);
-  collapse = { dir, t: 0, ang: 0, spin: 0, px, py: GROUND_Y, landed: false,
-               fires: towerFires.map(f => ({ x: f.x, y: f.y, s: f.s })) };
+  for (let i = 0; i < W * H; i++) pieceOf[i] = towerPix[i] >= 0 ? pieceAt(i % W, Math.floor(i / W), dir) : 0;
+  const pieces = {};
+  for (const id of [1, 2, 3, 4]) { const q = makePiece(id); if (q) pieces[id] = q; }
+  collapse = { dir, t: 0, pieces, topAt: 0, smashAt: 0, boomAt: 0,
+               fires: towerFires.map(f => ({ x: f.x, y: f.y, s: f.s, id: pieceAt(f.x, f.y, dir) })) };
   towerFires = [];
   shellBoxes = [];
   banner = { text: 'THE TOWER IS COMING DOWN!', c: RED, ticks: 60 };
@@ -1964,7 +2026,7 @@ function startCollapse(dir) {
     startFalling(dir * 1.3);
     p.vy = -1.5;
   }
-  if (p.blanket && p.blanket.y < GROUND_Y - 2) p.blanket = null;
+  if (p.blanket && !p.blanket.air && p.blanket.y < GROUND_Y - 2) p.blanket = null;
   for (const a of animals) {
     if (a.kind === 'eagle' || a.y >= groundAt(a.x) - 2) continue;
     a.state = 'fall';
@@ -1974,42 +2036,92 @@ function startCollapse(dir) {
   for (const d of drums) if (d.y < GROUND_Y - 2) d.vx += dir * 0.8;            // they fall now there's no floor
   for (const s of drops) if (s.landed && s.y < groundAt(s.x) - 1) { s.landed = false; s.vy = 0; }
 }
+function movePiece(q) {
+  if (q.mode === 'hinge') {
+    q.va += 0.004 + 0.02 * Math.abs(Math.sin(q.ang));
+    q.ang += q.dir * q.va;
+    const c = Math.cos(q.ang), s = Math.sin(q.ang), dx = q.cx - q.hx, dy = q.cy - q.hy;
+    q.x = q.hx + dx * c - dy * s;
+    q.y = q.hy + dx * s + dy * c;
+    if (Math.abs(q.ang) > 1.5 || touching(q)) landPiece(q);
+  } else if (q.mode === 'fly') {
+    q.vy += GRAVITY;
+    q.x += q.vx;
+    q.y += q.vy;
+    q.ang += q.va;
+    if (q.grace > 0) q.grace--;
+    else if (touching(q) || q.y > H + 40) landPiece(q);
+  }
+}
 function updateCollapse() {
   const c = collapse;
   if (!c) return;
-  for (const f of c.fires) {                    // its fires burn on, and grow once it's down
-    if (c.landed) f.s = Math.min(1, f.s + TOWER_FIRE_GROWTH * 2);
-    if (Math.random() < 0.03) { const q = toppled(f.x, f.y); sparks(q.x, q.y - 6, 1, 0.6, 8); }
-  }
-  if (c.landed) return;
   c.t++;
-  if (c.t < TOPPLE_WOBBLE) {                    // it shudders, then goes
-    c.ang = 0.012 * Math.sin(c.t * 1.4) + 0.004 * c.t;
-    if (c.t % 3 === 0) sparks(c.px, c.py - 4, 3, 1, 4);
+  for (const f of c.fires) {                    // its fires burn on, and grow once they're down
+    const q = c.pieces[f.id];
+    if (!q || q.gone) { f.out = true; continue; }
+    if (q.mode === 'rest') f.s = Math.min(1, f.s + TOWER_FIRE_GROWTH * 2);
+    if (Math.random() < 0.03) { const w = placed(q, f.x, f.y); sparks(w.x, w.y - 6, 1, 0.6, 8); }
+  }
+  c.fires = c.fires.filter(f => !f.out);
+  for (const q of Object.values(c.pieces)) if (!q.gone) movePiece(q);
+
+  const burnt = TOWER_X + c.dir * legSpread(LEG_SPLIT), other = TOWER_X - c.dir * legSpread(GROUND_Y);
+  if (c.t < COLLAPSE_WOBBLE) {                  // it shudders, groaning, then the leg goes
+    if (c.t % 3 === 0) sparks(burnt, LEG_SPLIT, 3, 1, 4);
+    shake = Math.max(shake, 2);
     return;
   }
-  c.spin += TOPPLE_PUSH;
-  c.ang += c.spin;
-  if (c.t % 4 === 0) speaker.creak();
-  for (const [x, y] of TOWER_CORNERS) {
-    const q = toppled(x, y);
-    if (q.y >= groundAt(q.x) - 1 || c.ang > 1.5) { landCollapse(); return; }
+  if (c.t === COLLAPSE_WOBBLE) {                // the burnt leg snaps in two
+    speaker.crack();
+    shake = 6;
+    sparks(burnt, LEG_SPLIT, 14, 1.8, 6);
+    const lower = c.pieces[3], upper = c.pieces[2];
+    if (lower) hinge(lower, c.dir, TOWER_X + c.dir * legSpread(GROUND_Y), GROUND_Y);
+    if (upper) Object.assign(upper, { mode: 'fly', vx: c.dir * 0.5, vy: -0.4, va: c.dir * 0.05 });
   }
+  const legDown = [2, 3].every(id => !c.pieces[id] || c.pieces[id].mode === 'rest');
+  if (!c.topAt && ((legDown && c.t > COLLAPSE_WOBBLE + 10) || c.t > COLLAPSE_WOBBLE + 50)) {
+    c.topAt = c.t;                              // nothing holding that side up: the top tears off
+    speaker.crack();
+    speaker.creak();
+    shake = 6;
+    sparks(TOWER_X - c.dir * legSpread(TOP_LINE), TOP_LINE, 12, 1.6, 6);
+    if (c.pieces[1]) Object.assign(c.pieces[1], { mode: 'fly', vx: c.dir * 0.7, vy: 0, va: c.dir * 0.035 });
+  }
+  if (c.topAt && c.t === c.topAt + 6 && c.pieces[4]) {   // and the last leg goes over, towards the ranger
+    hinge(c.pieces[4], Math.sign(player.x - other) || -c.dir, other, GROUND_Y);
+    speaker.creak();
+  }
+  if (c.smashAt && c.t === c.smashAt + WRECK_FUSE) blowWreck();
+  if (c.boomAt && c.t === c.boomAt + LOST_AFTER) towerLost();
 }
-function landCollapse() {
-  const c = collapse;
-  c.landed = true;
-  shake = 10;
+function landPiece(q) {
+  q.mode = 'rest';
+  q.vx = q.vy = q.va = 0;
+  if (q.id >= 5) { sparks(q.x, q.y, 4, 1, 5); return; }    // a smashed piece settling
+  shake = Math.max(shake, q.id === 1 ? 10 : 6);
   speaker.boom();
-  rumble(500, 1, 1);
-  // Everything along where it came down is crushed.
-  const tip = toppled(TOWER_X + c.dir * ROOF_HALF, ROOF_Y - 8), lo = Math.min(c.px, tip.x), hi = Math.max(c.px, tip.x);
+  rumble(400, q.id === 1 ? 1 : 0.6, q.id === 1 ? 1 : 0.6);
+  crushUnder(q);
+  if (q.id === 1) smashTop(q);
+}
+// Everything under a piece as it comes down is crushed.
+function crushUnder(q) {
+  let lo = W, hi = 0;
+  for (const [sx, sy] of q.samples) {
+    const w = placed(q, sx, sy);
+    if (w.y < groundUnder(w.x) - 14) continue;  // only the part lying on the ground
+    lo = Math.min(lo, w.x);
+    hi = Math.max(hi, w.x);
+  }
+  if (lo > hi) return;
   for (let x = lo; x <= hi; x += 3) {
-    for (let k = 0; k < 2; k++) bits.push({ x, y: groundAt(x) - 1, vx: (Math.random() - 0.5) * 2, vy: -1 - Math.random() * 2, c: k ? TAN : GREY, size: 1, life: 10 + Math.floor(Math.random() * 10) });
-    if (Math.random() < 0.3) sparks(x, groundAt(x) - 4, 3, 1.5, 6);
+    for (let k = 0; k < 2; k++) bits.push({ x, y: groundUnder(x) - 1, vx: (Math.random() - 0.5) * 2, vy: -1 - Math.random() * 2, c: k ? TAN : GREY, size: 1, life: 10 + Math.floor(Math.random() * 10) });
+    if (Math.random() < 0.3) sparks(x, groundUnder(x) - 4, 3, 1.5, 6);
   }
   const p = player;
-  if (p.state === 'ground' && p.x >= lo && p.x <= hi && !god) {
+  if (ALIVE.includes(p.state) && p.x >= lo - 3 && p.x <= hi + 3 && p.y >= groundAt(p.x) - 14 && !god) {
     banner = { text: 'CRUSHED!', c: RED, ticks: 50 };
     splat();
   }
@@ -2017,15 +2129,72 @@ function landCollapse() {
     if (a.dead || a.kind === 'eagle' || a.x < lo || a.x > hi || a.y < groundAt(a.x) - 20) continue;
     a.hearts = 1;
     a.invulnerable = 0;
-    hurtAnimal(a, c.dir, false);
+    hurtAnimal(a, collapse.dir, false);
   }
   for (const d of drums) if (d.x >= lo && d.x <= hi) lightDrum(d, 3 + Math.floor(Math.random() * 8));
+}
+// The top hits the ground and breaks into six, which tumble apart.
+function smashTop(top) {
+  const c = collapse;
+  c.smashAt = c.t;
+  for (let i = 0; i < W * H; i++) if (pieceOf[i] === 1) pieceOf[i] = fragmentAt(i % W, Math.floor(i / W));
+  top.gone = true;
+  for (let id = 5; id <= 10; id++) {
+    const q = makePiece(id);
+    if (!q) continue;
+    const at = placed(top, q.cx, q.cy);
+    Object.assign(q, { x: at.x, y: at.y, ang: top.ang, mode: 'fly', grace: 4,
+                       vx: (at.x - top.x) * 0.06 + (Math.random() - 0.5) * 0.8, vy: -1.2 - Math.random() * 1.6, va: (Math.random() - 0.5) * 0.16 });
+    c.pieces[id] = q;
+  }
+  for (const f of c.fires) if (f.id === 1) f.id = fragmentAt(f.x, f.y);
+  sparks(top.x, top.y, 30, 2.5, 8);
+}
+// Moments later the wreck goes up.
+function blowWreck() {
+  const c = collapse;
+  c.boomAt = c.t;
+  shake = 14;
+  speaker.boom();
+  rumble(900, 1, 1);
+  const centres = [];
+  for (let id = 5; id <= 10; id++) {
+    const q = c.pieces[id];
+    if (!q || q.gone) continue;
+    q.gone = true;
+    centres.push([q.x, q.y]);
+    blasts.push({ x: q.x, y: q.y, t: -Math.floor(Math.random() * 4) });
+    for (let i = 0; i < 26; i++) {               // fire and flying planks
+      const a = Math.random() * Math.PI * 2, v = 0.5 + Math.random() * 4;
+      bits.push({ x: q.x, y: q.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 2,
+                  c: i % 3 ? flicker() : [TAN, BROWN, DBROWN][i % 3], size: i % 5 ? 1 : 2, life: i % 3 ? 6 + Math.floor(Math.random() * 10) : undefined });
+    }
+    for (let i = -6; i <= 6; i++) if (Math.random() < 0.7) stain(q.x + i, groundUnder(q.x + i), i % 2 ? BLACK : DGREY);
+  }
+  const near = (x, y) => centres.some(([cx, cy]) => Math.hypot(x - cx, y - cy) < WRECK_BLAST);
+  for (const a of animals) if (!a.dead && near(a.x, a.y - 5)) { a.invulnerable = 0; a.hearts = 1; hurtAnimal(a, Math.sign(a.x - TOWER_X) || 1, !SPECIES[a.kind].fireproof); }
+  for (const d of drums) if (!d.gone && near(d.x, d.y - 4)) lightDrum(d, 3 + Math.floor(Math.random() * 6));
+  if (ALIVE.includes(player.state) && near(player.x, player.y - 6) && !god) explode();
+}
+// However it ends for the ranger, the tower is gone and the level is lost.
+function towerLost() {
+  const p = player;
+  if (!ALIVE.includes(p.state) || god) return;
+  noteHarm('death:tower');
+  music.jingle('death');
+  p.state = 'dead';
+  p.lost = true;
+  p.age = 0;
+  p.y = groundAt(p.x);
+  falls++;
+  banner = { text: 'THE TOWER FELL', c: RED, ticks: 90 };
 }
 
 function launchFireball() {
   const s = levelScale();
   const burning = trees.filter(treeBurning);
   if (!burning.length || fireballs.length >= Math.round(MAX_FIREBALLS * s)) return;
+  const speed = s;                       // gravity goes up with the square, so the whole lob plays out faster
   const t = burning[Math.floor(Math.random() * burning.length)];
   const x0 = t.x, y0 = t.base - t.h * 0.75;
   // Most are aimed at the ranger, the rest anywhere on the roof.
@@ -2034,10 +2203,10 @@ function launchFireball() {
   const ty = (aimed && player.state !== 'roof' ? player.y : ROOF_Y) - 2 - Math.random() * 10;
   // A lob: up to a peak well above the target, then down onto it steeply, so it
   // lands on the roof rather than flying flat into the side of the tower.
-  const g = FIREBALL_GRAVITY;
+  const g = FIREBALL_GRAVITY * speed * speed;
   const peak = Math.max(3, ty - 18 - Math.random() * 20);
   const up = Math.sqrt(2 * (y0 - peak) / g), down = Math.sqrt(2 * (ty - peak) / g);
-  fireballs.push({ x: x0, y: y0, g, r: FIREBALL_RADIUS * s, vx: (tx - x0) / (up + down),
+  fireballs.push({ x: x0, y: y0, g, r: FIREBALL_RADIUS * FIREBALL_SIZE, vx: (tx - x0) / (up + down),
                    vy: -g * up, side: 0 });
   speaker.launch();
 }
@@ -2781,7 +2950,7 @@ function updateDrums() {
     if (d.gone) continue;
     if (d.fuse > 0) {
       if (--d.fuse === 0) { blowUp(d); continue; }
-      if (d.fuse % 2) sparks(d.x + 1, d.y - 8, 1, 0.8, 3);
+      if (d.fuse % 2) sparks(d.x + (d.tnt ? 3 : 1), d.y - (d.tnt ? 2 : 8), 1, 0.8, 3);
     }
     if (d.hitCool > 0) d.hitCool--;
     const was = d.y;
@@ -2792,9 +2961,9 @@ function updateDrums() {
     if (d.y >= floor) {
       const impact = d.vy;
       d.y = floor;
-      if (impact > 4 && d.fuse > 0) d.fuse = 1;      // a burning drum dropped from the roof goes off when it lands
+      if (impact > 4 && d.fuse > 0 && !d.tnt) d.fuse = 1;     // a burning drum dropped from the roof goes off when it lands
       if (impact > 2.5) { d.vy = -impact * 0.3; speaker.land(); } else d.vy = 0;
-      d.vx *= 0.92;                                    // rolling friction
+      d.vx *= d.tnt ? 0.75 : 0.92;                      // rolling friction (a stick of TNT slides, and stops sooner)
       if (Math.abs(d.vx) < 0.05) d.vx = 0;
     }
     d.spin += d.vx;
@@ -2852,9 +3021,22 @@ function douse(t) {
                 vx: (Math.random() - 0.5) * 0.4, vy: -0.4 - Math.random() * 0.6, c: k % 3 ? LGREY : WHITE, size: 1, life: 10 + Math.floor(Math.random() * 10) });
   }
 }
+// How much of the tower is alight: forty full-grown fires would be all of it.
+const towerAblaze = () => towerFires.reduce((n, f) => n + f.s, 0) / MAX_TOWER_FIRES;
+// The tower gets the first load when it's more than a tenth on fire: every fire on it goes out.
+const TOWER_TARGET = { x: TOWER_X, base: GROUND_Y, h: GROUND_Y - ROOF_Y, tower: true };
+function douseTower() {
+  if (collapse) return;
+  for (const f of towerFires) {
+    for (let k = 0; k < 3; k++) bits.push({ x: f.x + (Math.random() - 0.5) * 4, y: f.y - 3, vx: (Math.random() - 0.5) * 0.5, vy: -0.4 - Math.random() * 0.6, c: k ? LGREY : WHITE, size: 1, life: 10 + Math.floor(Math.random() * 10) });
+  }
+  if (towerFires.length) speaker.hiss();
+  towerFires = [];
+}
 function callPlane() {
   const burning = trees.filter(treeBurning).sort((a, b) => Math.abs(a.x - TOWER_X) - Math.abs(b.x - TOWER_X));
   const targets = burning.slice(0, Math.ceil(burning.length * DOUSE_SHARE));
+  if (towerAblaze() > TOWER_ABLAZE) targets.unshift(TOWER_TARGET);
   const dir = Math.random() < 0.5 ? 1 : -1;
   plane = { x: dir > 0 ? -60 : W + 60, dir, t: 0, targets, pending: [] };
   banner = { text: 'MAYDAY! AIR TANKER INBOUND', c: CYAN, ticks: 50 };
@@ -2875,7 +3057,7 @@ function updatePlane() {
     }
     pl.pending.push({ t, at: pl.t + Math.round((t.base - t.h * 0.6 - PLANE_Y) / 5) });
   }
-  for (const d of pl.pending) if (!d.done && pl.t >= d.at) { d.done = true; douse(d.t); d.t.bombed = false; }
+  for (const d of pl.pending) if (!d.done && pl.t >= d.at) { d.done = true; if (d.t.tower) douseTower(); else douse(d.t); d.t.bombed = false; }
   if (pl.pending.every(d => d.done) && (pl.x < -80 || pl.x > W + 80)) plane = null;
 }
 
@@ -2893,6 +3075,27 @@ function burnChute(s) {
   if (s.kind === 'drum') s.lit = true;
 }
 const aidBox = s => ({ x0: s.x - 3, x1: s.x + 3, y0: s.y - 5, y1: s.y });
+
+// The radio on the deck: it waits for a signal, then stays live (green) until the ranger gets to it.
+function updateRadio() {
+  const p = player;
+  if (collapse) return;
+  if (!radioLive) {
+    if (!plane && --nextRadio <= 0) {
+      radioLive = true;
+      speaker.beep();
+    }
+    return;
+  }
+  radioT++;
+  if (ALIVE.includes(p.state) && overlaps({ x0: RADIO_X - 4, x1: RADIO_X + 4, y0: DECK_Y - 9, y1: DECK_Y }, playerBox())) {
+    radioLive = false;
+    radioT = 0;
+    nextRadio = secs(RADIO_EVERY);
+    speaker.radio();
+    callPlane();
+  }
+}
 
 // Shells under the windows: a box turns up at an empty spot every few seconds; walk over it to load up.
 function updateShells() {
@@ -3016,21 +3219,49 @@ function updateGun(up, down) {
   else if (p.stab === 'side' && !p.air) p.kx = -p.facing * 0.6;
 }
 
-// The fire blanket: thrown down just ahead of the ranger, it smothers the
-// small fires on the floor there at once and knocks bigger ones back. It lies
-// a moment, then he gathers it up and can throw it again.
-const BLANKET_FLY = 4, BLANKET_LIE = 16, BLANKET_BACK = 4;
-const BLANKET_AHEAD = 9, BLANKET_HALF = 6, BLANKET_SMALL = 0.5, BLANKET_KNOCK = 0.45, BLANKET_SPARK = 0.15;
+// The fire blanket: tossed ahead, from the floor or in mid-air, it falls the
+// way a fuel drum does and lands on whatever is under it. There it smothers the
+// small fires at once and knocks bigger ones back, lies a moment, and then he
+// gathers it up (from wherever he is) and can throw it again.
+const BLANKET_LIE = 16, BLANKET_BACK = 4, BLANKET_TOSS = [0.7, -1.0];
+const BLANKET_HALF = 6, BLANKET_SMALL = 0.5, BLANKET_KNOCK = 0.45, BLANKET_SPARK = 0.15;
 const BLANKET_INK = ['D8D4C8', 'A09C90', '5C5A54'].map(tone);
 function throwBlanket() {
   const p = player;
-  if (!tapped.blanket || p.blanket || p.air || p.blaze > 0 || !onFloor(p.state)) return;
-  let x = p.x + p.facing * BLANKET_AHEAD;
-  const half = p.state === 'roof' ? ROOF_HALF : DECK_HALF;
-  if (p.state !== 'ground') x = Math.max(TOWER_X - half + BLANKET_HALF, Math.min(TOWER_X + half - BLANKET_HALF, x));
-  p.blanket = { x, y: p.state === 'ground' ? groundAt(x) : p.y, from: { x: p.x + p.facing * 4, y: p.y - 7 }, t: 0 };
+  if (!tapped.blanket || p.blanket || p.blaze > 0 || !ALIVE.includes(p.state) || p.state === 'ladder') return;
+  const carry = onFloor(p.state) && !p.air ? 0 : (p.vx || 0) * 0.5;
+  p.blanket = { x: p.x + p.facing * 4, y: p.y - 4, vx: p.facing * BLANKET_TOSS[0] + carry, vy: BLANKET_TOSS[1], air: true, t: 0, lie: 0 };
   p.throwT = 5;
   speaker.swish();
+}
+// TNT: T (or RB, or the TNT button) lobs a lit stick a little way ahead. It
+// moves like a fuel drum (it can be kicked, and shooting it sets it off) and
+// goes off 3 s later with a drum's blast.
+function dropTnt() {
+  const p = player;
+  if (!tapped.tnt || !ALIVE.includes(p.state) || p.blaze > 0) return;
+  if (p.tnt <= 0) {
+    speaker.click();
+    banner = { text: 'OUT OF TNT!', c: RED, ticks: 25 };
+    return;
+  }
+  if (!god) p.tnt--;
+  const carry = onFloor(p.state) && !p.air ? 0 : (p.vx || 0) * 0.5;
+  const d = newDrum(p.x + p.facing * 3, p.y - 6);
+  Object.assign(d, { tnt: true, fuse: TNT_FUSE, vx: p.facing * TNT_LOB[0] + carry, vy: TNT_LOB[1], hitCool: 8 });
+  drums.push(d);
+  p.throwT = 4;
+  speaker.swish();
+  speaker.fuse();
+}
+function drawTnt(d) {
+  const x = Math.round(d.x), y = Math.round(d.y), flash = d.fuse > 0 && d.fuse < 14 && d.fuse & 1;
+  rect(x - 3, y - 2, 6, 2, flash ? WHITE : RED);       // a red stick lying on its side
+  if (!flash) { line(x - 3, y - 2, x + 2, y - 2, PINK); plot(x - 1, y - 1, PALEY); plot(x, y - 1, PALEY); }   // highlight and label
+  plot(x - 3, y - 1, DRED);
+  plot(x + 3, y - 2, GREY);                            // the fuse, burning down
+  if (d.fuse > TNT_FUSE / 2) plot(x + 4, y - 3, GREY);
+  plot(d.fuse > TNT_FUSE / 2 ? x + 4 : x + 3, d.fuse > TNT_FUSE / 2 ? y - 4 : y - 3, flicker());
 }
 function smother(b, landing) {
   let out = 0;
@@ -3052,23 +3283,41 @@ function updateBlanket() {
   const p = player;
   if (p.throwT > 0) p.throwT--;
   throwBlanket();
+  dropTnt();
   const b = p.blanket;
   if (!b) return;
   b.t++;
-  if (b.t === BLANKET_FLY && !smother(b, true)) speaker.land();
-  else if (b.t > BLANKET_FLY && b.t < BLANKET_FLY + BLANKET_LIE) smother(b, false);   // and any new spark under it
-  if (b.t >= BLANKET_FLY + BLANKET_LIE + BLANKET_BACK || !ALIVE.includes(p.state)) p.blanket = null;
+  if (b.air) {                                   // the same fall as a drum's
+    const was = b.y;
+    b.vy += GRAVITY * 0.8;
+    b.x += b.vx;
+    b.y += b.vy;
+    const floor = floorUnder(b.x, was);
+    if (b.y >= floor) {
+      b.y = floor;
+      b.air = false;
+      if (overRoof(b.x) && floor === ROOF_Y) b.x = Math.max(TOWER_X - ROOF_HALF + BLANKET_HALF, Math.min(TOWER_X + ROOF_HALF - BLANKET_HALF, b.x));
+      else if (overDeck(b.x) && floor === DECK_Y) b.x = Math.max(TOWER_X - DECK_HALF + BLANKET_HALF, Math.min(TOWER_X + DECK_HALF - BLANKET_HALF, b.x));
+      if (!smother(b, true)) speaker.land();
+    }
+    if (b.x < -10 || b.x > W + 10) p.blanket = null;
+  } else {
+    b.lie++;
+    if (b.lie < BLANKET_LIE) smother(b, false);  // and any new spark under it
+  }
+  if ((b.lie >= BLANKET_LIE + BLANKET_BACK) || !ALIVE.includes(p.state)) p.blanket = null;
 }
 function drawBlanket(b) {
   const [lit, mid, dark] = BLANKET_INK;
-  if (b.t < BLANKET_FLY) {                 // in the air, unfolding as it goes
-    const k = b.t / BLANKET_FLY, x = b.from.x + (b.x - b.from.x) * k, y = b.from.y + (b.y - 2 - b.from.y) * k - 4 * Math.sin(Math.PI * k);
-    const w = 2 + Math.round(k * 8);
-    rect(Math.round(x - w / 2), Math.round(y) - 1, w, 1, lit);
-    rect(Math.round(x - w / 2), Math.round(y), w, 1, dark);
+  if (b.air) {                                   // in the air, unfolding as it goes
+    const w = Math.min(BLANKET_HALF * 2 + 1, 2 + b.t * 2);
+    const x = Math.round(b.x - w / 2), y = Math.round(b.y);
+    rect(x, y - 1, w, 1, lit);
+    rect(x, y, w, 1, dark);
+    if (w > 6) { plot(x, y + 1, dark); plot(x + w - 1, y + 1, dark); }   // corners trailing
     return;
   }
-  const back = b.t - BLANKET_FLY - BLANKET_LIE;      // gathered up at the end
+  const back = b.lie - BLANKET_LIE;              // gathered up at the end
   const half = back > 0 ? Math.max(1, Math.round(BLANKET_HALF * (1 - back / BLANKET_BACK))) : BLANKET_HALF;
   const x0 = Math.round(b.x) - half, y = Math.round(b.y), w = half * 2 + 1;
   rect(x0, y - 2, w, 1, lit);              // flat on the floor, lumpy where it's smothering something
@@ -3633,12 +3882,9 @@ function tick() {
       nextAid = secs(AID_EVERY);
     }
     updateShells();
-    if (--nextRadio <= 0) {
-      if (!plane && !drops.some(s => s.kind === 'radio')) dropSupply('radio');
-      nextRadio = secs(RADIO_EVERY);
-    }
+    updateRadio();
     if (--nextDrum <= 0) {
-      if (drums.length + drops.filter(s => s.kind === 'drum').length < DRUM_STOCK) dropSupply('drum');
+      if (drums.filter(d => !d.tnt).length + drops.filter(s => s.kind === 'drum').length < DRUM_STOCK) dropSupply('drum');
       nextDrum = secs(DRUM_DROP_EVERY);
     }
   }
@@ -3865,23 +4111,29 @@ function drawShellBox(x, y) {
   }
 }
 
-// The tower toppling, or lying where it fell: the standing tower's pixels,
-// turned about the footing it pivots on, with its fires still burning.
+// The tower coming down, or lying in pieces where it fell: each piece is the
+// standing tower's pixels, moved and turned, with its fires still burning.
 function drawFallenTower() {
-  const c = collapse, th = c.dir * c.ang, cs = Math.cos(th), sn = Math.sin(th);
-  const corners = [[TOWER_BOX.x0, TOWER_BOX.y0], [TOWER_BOX.x1, TOWER_BOX.y0], [TOWER_BOX.x0, TOWER_BOX.y1], [TOWER_BOX.x1, TOWER_BOX.y1]].map(([px, py]) => toppled(px, py));
-  const X0 = Math.max(0, Math.floor(Math.min(...corners.map(q => q.x)))), X1 = Math.min(W - 1, Math.ceil(Math.max(...corners.map(q => q.x))));
-  const Y0 = Math.max(0, Math.floor(Math.min(...corners.map(q => q.y)))), Y1 = Math.min(STATUS_Y - 1, Math.ceil(Math.max(...corners.map(q => q.y))));
-  for (let Y = Y0; Y <= Y1; Y++) for (let X = X0; X <= X1; X++) {
-    const u = X - c.px, v = Y - c.py;
-    const sx = Math.round(c.px + u * cs + v * sn), sy = Math.round(c.py - u * sn + v * cs);
-    if (sx < 0 || sx >= W || sy < 0 || sy >= H) continue;
-    const pix = towerPix[sy * W + sx];
-    if (pix >= 0) frame[Y * W + X] = pix;
+  const c = collapse;
+  for (const q of Object.values(c.pieces)) {
+    if (q.gone) continue;
+    const cs = Math.cos(q.ang), sn = Math.sin(q.ang);
+    const corners = [[q.x0, q.y0], [q.x1, q.y0], [q.x0, q.y1], [q.x1, q.y1]].map(([sx, sy]) => placed(q, sx, sy));
+    const X0 = Math.max(0, Math.floor(Math.min(...corners.map(k => k.x)))), X1 = Math.min(W - 1, Math.ceil(Math.max(...corners.map(k => k.x))));
+    const Y0 = Math.max(0, Math.floor(Math.min(...corners.map(k => k.y)))), Y1 = Math.min(STATUS_Y - 1, Math.ceil(Math.max(...corners.map(k => k.y))));
+    for (let Y = Y0; Y <= Y1; Y++) for (let X = X0; X <= X1; X++) {
+      const u = X - q.x, v = Y - q.y;
+      const sx = Math.round(q.cx + u * cs + v * sn), sy = Math.round(q.cy - u * sn + v * cs);
+      if (sx < 0 || sx >= W || sy < 0 || sy >= H) continue;
+      const i = sy * W + sx;
+      if (pieceOf[i] === q.id) frame[Y * W + X] = towerPix[i];
+    }
   }
   for (const f of c.fires) {
-    const q = toppled(f.x, f.y);
-    drawTowerFire({ x: Math.round(q.x), y: Math.round(q.y), s: f.s, roof: false });
+    const q = c.pieces[f.id];
+    if (!q || q.gone) continue;
+    const w = placed(q, f.x, f.y);
+    drawTowerFire({ x: Math.round(w.x), y: Math.round(w.y), s: f.s, roof: false });
   }
 }
 
@@ -3934,6 +4186,27 @@ function drawRadio(x, y, blink) {
   rect(x - 1, y - 5, 2, 2, GREY);                         // speaker grille
   plot(x + 1, y - 2, blink ? RED : DRED);
   line(x + 1, y - 7, x + 1, y - 10, LGREY);              // aerial
+}
+// The field radio on the deck: olive set, grille, a dial, a whip aerial and the
+// signal light, red while it waits, green (and glowing) once it has a signal.
+const SIGNAL = tone('48F038'), SIGNAL_GLOW = tone('24A01C'), SIGNAL_HOT = tone('C8FFB8');
+function drawDeckRadio(x, y, live, t) {
+  rect(x - 4, y - 7, 9, 7, DGREEN);                       // the set, with a carrying handle
+  line(x - 4, y - 7, x + 4, y - 7, GREEN);
+  line(x - 4, y - 7, x - 4, y - 1, GREEN);
+  line(x - 2, y - 8, x + 1, y - 8, DGREY);
+  for (let i = 0; i < 4; i += 2) line(x - 3, y - 5 + i, x - 1, y - 5 + i, GREY);   // grille
+  plot(x + 2, y - 2, LGREY);                              // dial
+  line(x + 3, y - 8, x + 4, y - 16, LGREY);               // whip aerial
+  // The signal light on top: a dull red, slowly blinking, while it waits; bright green, glowing, once live.
+  const lx = x + 1, ly = y - 6;
+  if (live) {
+    if (t & 4) for (const [dx, dy] of [[-1, 0], [2, 0], [0, -1], [1, -1], [0, 2], [1, 2], [-1, 1], [2, 1]]) plot(lx + dx, ly + dy, SIGNAL_GLOW);
+    rect(lx, ly, 2, 2, SIGNAL);
+    plot(lx, ly, SIGNAL_HOT);
+  } else {
+    rect(lx, ly, 2, 2, t & 16 ? RED : DRED);
+  }
 }
 
 function drawPlane(pl) {
@@ -4030,6 +4303,11 @@ function drawPlayer() {
       ARMS.includes(c) && p.age > ARMS_OFF ? (p.age & 2 ? RED : DRED) : colours[j][i]);
     return;
   }
+  if (p.state === 'dead' && p.lost) {               // the tower's gone: down on one knee
+    const { rows, colours } = RANGER.duck;
+    sprite(rows, p.x, p.y - rows.length, 0, flip, (i, j) => colours[j][i]);
+    return;
+  }
   if (p.state === 'dead') {
     if (p.exploded) {
       if (p.age < 8) {                 // fireball flash
@@ -4103,6 +4381,7 @@ function drawPlayer() {
 }
 
 function drawDrum(d) {
+  if (d.tnt) return drawTnt(d);
   const x = Math.round(d.x), y = Math.round(d.y);
   const flash = d.fuse > 0 && d.fuse < 14 && d.fuse & 1;
   rect(x - 2, y - 6, 5, 6, flash ? WHITE : RED);
@@ -4178,6 +4457,11 @@ function drawHud() {
       rect(x + o, 12 + o, 2, 4, shadow ? BLACK : full ? RED : DGREY);
       rect(x + o, 16 + o, 2, 2, shadow ? BLACK : full ? YELLOW : GREY);
     }
+    for (let k = 0; k < TNT_STICKS; k++) {               // sticks of TNT, with their fuses
+      const x = W - 4 - 7 * (TNT_STICKS - k) + 2, full = k < p.tnt;
+      rect(x + o, 21 + o, 5, 2, shadow ? BLACK : full ? RED : DGREY);
+      plot(x + 5 + o, 20 + o, shadow ? BLACK : full ? LGREY : DGREY);
+    }
   }
 }
 
@@ -4194,6 +4478,7 @@ function draw() {
   }
   if (collapse) drawFallenTower();
   for (const b of shellBoxes) drawShellBox(b.x, DECK_Y);
+  if (!collapse) drawDeckRadio(RADIO_X, DECK_Y, radioLive, p.age);
   for (const f of towerFires) drawTowerFire(f);
   if (player.blanket) drawBlanket(player.blanket);
   if (truck) drawTruck(truck);
