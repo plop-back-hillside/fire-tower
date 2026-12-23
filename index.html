@@ -23,38 +23,48 @@
   canvas { image-rendering: pixelated; display: block; }
 
   /* On-screen controls, shown only on touch screens: a ring of fire for the
-     left thumb, and round buttons for the right, like a game controller's. */
+     left thumb, and round buttons for the right, like a game controller's.
+     Held sideways the game takes the whole height of the screen and the
+     controls float over its sides, see-through, clear of the corners where
+     the hearts, truck and fire gauge are. Upright they sit under the game. */
   #pad { display: none; }
   body.touch #pad { display: block; position: fixed; inset: 0; pointer-events: none;
-    --ring: min(42vh, 46vw, 210px); --b: min(14vh, 15vw, 74px); --edge: 14px; }
-  @media (orientation: portrait) { body.touch #pad { --ring: min(42vw, 30vh, 190px); --b: min(15vw, 11vh, 72px); } }
+    --ring: min(38vh, 28vw, 180px); --b: min(14vh, 10vw, 64px);
+    --left: calc(6px + env(safe-area-inset-left) * 0.5); --right: calc(6px + env(safe-area-inset-right) * 0.5); }
+  @media (orientation: portrait) { body.touch #pad { --ring: min(42vw, 30vh, 190px); --b: min(15vw, 11vh, 72px); --left: 14px; --right: 14px; } }
   #stick { position: fixed; pointer-events: auto; width: var(--ring); height: var(--ring);
-    left: calc(var(--edge) + env(safe-area-inset-left)); top: 50%; transform: translateY(-50%);
-    border-radius: 50%; border: 3px solid #C0601C; box-sizing: border-box; overflow: hidden; background: #000; }
-  #stick canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+    left: var(--left); top: 54%; transform: translateY(-50%);
+    border-radius: 50%; border: 3px solid rgba(208, 104, 32, 0.8); box-sizing: border-box; overflow: hidden; }
+  #stick canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; opacity: 0.55; }
   #actions { position: fixed; pointer-events: none; width: calc(var(--b) * 3); height: calc(var(--b) * 3);
-    right: calc(var(--edge) + env(safe-area-inset-right)); top: 50%; transform: translateY(-38%); }
+    right: var(--right); top: 56%; transform: translateY(-50%); }
   @media (orientation: portrait) {
     #stick { top: auto; transform: none; bottom: calc(24px + env(safe-area-inset-bottom)); }
+    #stick canvas { opacity: 1; }
     #actions { top: auto; transform: none; bottom: calc(18px + env(safe-area-inset-bottom)); }
   }
   .act { position: absolute; pointer-events: auto; width: calc(var(--b) * 0.94); height: calc(var(--b) * 0.94);
-    box-sizing: border-box; border-radius: 50%; border: 3px solid; background: #000;
+    box-sizing: border-box; border-radius: 50%; border: 3px solid; background: rgba(0, 0, 0, 0.3);
     display: flex; align-items: center; justify-content: center; }
   .act canvas { width: 62%; image-rendering: pixelated; }
-  .act.chute { left: var(--b); top: 0; border-color: #F0F0F0; }
-  .act.knife { left: 0; top: var(--b); border-color: #8C8C8C; }
-  .act.blanket { left: calc(var(--b) * 2); top: var(--b); border-color: #3C64FC; }
-  .act.jump { left: var(--b); top: calc(var(--b) * 2); border-color: #34B848; }
-  .act.tnt { left: calc(var(--b) * 2.25); top: calc(var(--b) * -1.35); background: #E01818; border-color: #FF7060;
-    font: bold calc(var(--b) * 0.26)/1 "Courier New", monospace; color: #1C0000; }
-  .act.on { background: #3A3A3A; }
-  .act.tnt.on { background: #FF5040; }
+  .act.chute { left: var(--b); top: 0; border-color: rgba(240, 240, 240, 0.85); }
+  .act.knife { left: 0; top: var(--b); border-color: rgba(150, 150, 150, 0.9); }
+  .act.blanket { left: calc(var(--b) * 2); top: var(--b); border-color: rgba(60, 100, 252, 0.9); }
+  .act.jump { left: var(--b); top: calc(var(--b) * 2); border-color: rgba(52, 184, 72, 0.9); }
+  .act.tnt { left: calc(var(--b) * 2.1); top: calc(var(--b) * -1.05); border-color: rgba(232, 40, 24, 0.95); }
+  .act.tnt canvas { width: 50%; }
+  .act.on { background: rgba(90, 90, 90, 0.6); }
   .act.off { opacity: 0.3; }
   .btn { pointer-events: auto; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
-    background: #1C1C1C; color: #FCFCFC; border: 3px solid #3CBCFC; border-radius: 6px; font: bold 18px/1 "Courier New", monospace; }
-  .btn.music { position: fixed; top: calc(10px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: 40px; height: 34px; }
+    background: rgba(28, 28, 28, 0.5); color: #FCFCFC; border: 2px solid rgba(60, 188, 252, 0.8); border-radius: 6px; font: bold 16px/1 "Courier New", monospace; }
+  .btn.music { position: fixed; top: calc(6px + env(safe-area-inset-top)); left: var(--left); width: 36px; height: 30px; }
+  @media (orientation: portrait) { .btn.music { left: 50%; transform: translateX(-50%); top: calc(10px + env(safe-area-inset-top)); } }
   .btn.on { background: #F8B800; color: #000; }
+  /* iPhone Safari can't make a page full screen; from the Home Screen it opens without the browser around it. */
+  #fsHint { display: none; position: fixed; left: 50%; transform: translateX(-50%); top: calc(6px + env(safe-area-inset-top));
+    padding: 5px 10px; border-radius: 6px; background: rgba(0, 0, 0, 0.72); color: #F0B444; pointer-events: none;
+    font: bold 12px/1.2 "Courier New", monospace; white-space: nowrap; }
+  body.touch.hint #fsHint { display: block; }
 </style>
 </head>
 <body>
@@ -70,7 +80,9 @@
     <div class="act knife" data-key="knife"></div>
     <div class="act blanket" data-key="blanket"></div>
     <div class="act jump" data-key="jump"></div>
-    <div class="act tnt" data-key="tnt">TNT</div>
+    <div class="act tnt" data-key="tnt"></div>
+  </div>
+  <div id="fsHint">FULL SCREEN: SHARE &#8593;, THEN ADD TO HOME SCREEN</div>
   </div>
 </div>
 <script>
@@ -164,6 +176,9 @@ const BLAZE_TICKS = 18, INVULNERABLE_TICKS = 45;
 const TOWER_FIRE_GROWTH = 0.0006;      // per tick: a fresh fire takes over a minute to reach full size
 const TOWER_FIRE_SPREAD = 0.0012;      // per tick, once a fire is half grown
 const MAX_TOWER_FIRES = 40;
+const LEG_FLAMMABLE = 1.5;           // the legs catch, grow and spread half as fast again as the rest of the tower
+const FIREBALL_AT_LEGS = 0.4;          // share of the fireballs not aimed at the ranger that come in low at a leg
+const onLeg = f => !f.roof && f.y > CABIN_BOTTOM;
 let FIREBALL_IGNITES = 0.2;            // chance a fireball that lands on the tower starts a fire there
 
 const SLASH_TICKS = 6, SLASH_COOLDOWN = 9, SLASH_REACH = 15, STAB_TICKS = 7, POGO_SPEED = 3.4;
@@ -190,16 +205,12 @@ if (isTouch) document.body.classList.add('touch');
 
 function fitScreen() {
   // Room left over once the touch buttons have theirs: below the game when
-  // upright, beside it when sideways.
+  // upright. Sideways the game gets the whole screen.
   let w = innerWidth, h = innerHeight;
   if (isTouch) {
     if (innerHeight >= innerWidth) {
       h = Math.min(document.getElementById('stick').getBoundingClientRect().top, document.getElementById('actions').getBoundingClientRect().top - 10);
-    } else {
-      const left = document.getElementById('stick').getBoundingClientRect().right;
-      const right = innerWidth - document.getElementById('actions').getBoundingClientRect().left;
-      w = innerWidth - 2 * (Math.max(left, right) + 8);
-    }
+    }                                  // sideways: the whole screen, with the controls floating over the sides
   }
   gameBox.style.height = h + 'px';
   // Whole-number scaling in physical pixels keeps every pixel the same size,
@@ -207,7 +218,7 @@ function fitScreen() {
   const dpr = window.devicePixelRatio || 1;
   const fit = Math.min(w * dpr / W, h * dpr / H);
   let scale = Math.max(1, Math.floor(fit));
-  if (scale < fit * 0.85) scale = fit;
+  if (scale < fit * 0.85 || isTouch) scale = fit;    // on a phone every bit of screen counts
   canvas.style.width = W * scale / dpr + 'px';
   canvas.style.height = H * scale / dpr + 'px';
 }
@@ -361,7 +372,19 @@ const RANGER = artSet(RANGER_INK, {
 // stretched-out leap, for the moose a two-step charge. Climbers have climb1-2,
 // and the sasquatch hefts what it throws overhead.
 const LEGS = (...rows) => rows;
-const BEAR_BODY = ['.....ffff.....', '..fffffffff.f.', '.ffffffffffef.', '.fffffffffffmn', '.ffffffffffm..', '..fffffffff...'];
+// The grizzly in profile: the big hump over the shoulders, the back sloping
+// down to the rump, the head carried low and forward, and long pale claws on
+// the front paws. h is the silver-tipped fur on the hump.
+const BEAR_BODY = ['.......hhhh...........',
+                   '.....hhhhhhhh.........',
+                   '...ffffhhhhfff........',
+                   '.fffffffffffffff......',
+                   'ffffffffffffffffff....',
+                   'fffffffffffffffffff.f.',
+                   'ffffffffffffffffffffe.',
+                   'fffffffffffffffffffmmn',
+                   'ffffffffffffffffffmm..',
+                   '.ffffffffffffffff.....'];
 const WOLVERINE_BODY = ['..fffffff.f.', '.fssssssffef', 'fffffffffffn', '.ffffffffff.'];
 const WOLF_BODY = ['..........f.f..', '..........ffe..', '..ffffffffffffn', 'fffffffffffff..', '...fffffffff...'];
 // The mountain lion: a long, low cat with a small round head, a deep chest,
@@ -426,18 +449,24 @@ function scale2x(rows) {
 }
 const taller = rows => rows.flatMap((r, j) => (j % 4 === 2 ? [r, r] : [r]));   // a quarter taller: every fourth row twice
 const ART = {
-  // The grizzly, twice the size of the rest: drawn small, then doubled with Scale2x.
-  bear: artSet(coat('8A6444', '5A3E2A', '2C1E14', { e: tone('1A0E08'), m: TAN, n: BLACK, c: PALEY }), Object.fromEntries(Object.entries({
-    walk1: [...BEAR_BODY, '..dg....dg....', '.d..g..d..g...'],
-    walk2: [...BEAR_BODY, '..gd....gd....', '..gd....gd....'],
-    walk3: [...BEAR_BODY, '..gd....gd....', '.g..d..g..d...'],
-    walk4: [...BEAR_BODY, '..dg....dg....', '..d.....d.....'],
-    // up on its hind legs, a paw raised to swing
-    windup: ['........cc....', '.....f.ff.....', '....ffff......', '....fffef.....', '....ffffffmn..', '...ffffffm....', '..ffffffff....', '..fffffffgc...', '..fffffff.....', '..ffffff......', '..dg.gg.......', '.dd..ggg......'],
-    strike: [...BEAR_BODY, '..dg....dgggc.', '.d...g..d...c.'],
-    climb1: ['c...f.f..', 'f...fff..', 'ff..fff..', '.fffffff.', '.fffffffg', '.ffffffgc', '.fffffff.', '..fffff..', '..gg.dd..', '..g...d..', '.cc...dd.'],
-    climb2: ['..f.f...c', '..fff...f', '..fff..ff', '.fffffff.', 'dfffffff.', 'cdffffff.', '.fffffff.', '..fffff..', '..gg.dd..', '..g...d..', '.gg...cc.']
-  }).map(([k, rows]) => [k, scale2x(rows)]))),
+  // The grizzly, the biggest animal there is: drawn at full size.
+  bear: artSet(coat('8A6444', '5A3E2A', '2C1E14', { e: tone('1A0E08'), m: TAN, n: BLACK, c: PALEY, h: tone('B4946C') }), {
+    walk1: [...BEAR_BODY, '.dddgg......dddgg.....', 'ddd..ggg...ddd.ggg....', 'dd....gg..ddcc...gggc.'],
+    walk2: [...BEAR_BODY, '.dddggg.....dddggg....', '.dddggg.....dddggg....', '.ddd.ggg....ddd.gggcc.'],
+    walk3: [...BEAR_BODY, '.ggddd......ggddd.....', 'ggg..ddd...ggg..ddd...', 'gg....dd..ggcc...dddc.'],
+    walk4: [...BEAR_BODY, '.dddggg.....dddggg....', '..ddggg......ddggg....', '..dd.ggg......dd.gggcc'],
+    // up on its hind legs, a clawed paw raised to swing
+    windup: ['.........ccc..', '........gggc..', '.....ff.ggg...', '....ffffgg....', '....fffffef...', '....ffffffmmn.', '...fffffffm...',
+             '..hhhffff.....', '..ffffffffgg..', '..fffffffgcc..', '..ffffffff....', '..fffffff.....', '..ffffff......', '..fffff.......',
+             '..ddgg........', '..dd.gg.......', '.ddd..ggg.....'],
+    // the swipe: a front leg flung forward, claws out
+    strike: [...BEAR_BODY, '.dddggg.....dddgg.....', '.dddggg.....ddd.ggg...', '.ddd.ggg....ddd...gggc'],
+    // up a tower leg, seen from behind: one paw up, then the other
+    climb1: ['cc............', 'gg...f..f.....', '.gg..ffff.....', '..gfffffff....', '..fffffffffgg.', '..hhhhhhhhfgcc', '..ffffffffff..',
+             '..ffffffffff..', '..ffffffffff..', '...ffffffff...', '...ffffffff...', '...gg....dd...', '...gg....dd...', '..gg......dd..', '..cc......dd..'],
+    climb2: ['............cc', '.....f..f...gg', '.....ffff..gg.', '....fffffffg..', '.ggfffffffff..', 'ccgfhhhhhhhh..', '..ffffffffff..',
+             '..ffffffffff..', '..ffffffffff..', '...ffffffff...', '...ffffffff...', '...dd....gg...', '...dd....gg...', '..dd......gg..', '..dd......cc..']
+  }),
   wolverine: artSet(coat('6E4C32', '3E2A1E', '1E140E', { s: tone('B08A5A'), e: PALEY, n: BLACK, c: PALEY }), {
     walk1: [...WOLVERINE_BODY, '.dg....dg...', 'd..g..d..g..'],
     walk2: [...WOLVERINE_BODY, '.gd....gd...', '.gd....gd...'],
@@ -1146,6 +1175,23 @@ const speaker = {
     ];
     apu.vocal(patterns[Math.floor(Math.random() * patterns.length)]);
   },
+  // A grizzly's maw: a deep, rough bawl that falls away, a chain of huffs and
+  // a growl, or a jaw-popping moan. Low pitch, wide-open "aw" formants, lots of rasp.
+  maw() {
+    const r = (lo, hi) => lo + Math.random() * (hi - lo), k = r(0.85, 1.15);
+    const AW = [560, 880], OH = [430, 760], UH = [500, 1000];
+    const bawl = (at, len) => [at, len, [95 * k, 150 * k, 120 * k, 70 * k], AW, 0.7, 0.85];
+    const huff = at => [at, 0.09, [80 * k, 70 * k], UH, 0.5, 0.95];
+    const growl = (at, len) => [at, len, [70 * k, 78 * k, 66 * k, 60 * k], OH, 0.6, 0.9];
+    const patterns = [
+      [bawl(0, 0.75)],                                                       // MWAAAAWW
+      [huff(0), huff(0.16), huff(0.3), growl(0.48, 0.6)],                    // huh-huh-huh GRRRR
+      [growl(0, 0.35), bawl(0.3, 0.6)],                                      // grrr-MAWWW
+      [bawl(0, 0.4), bawl(0.5, 0.55)]                                        // maw, MAWW
+    ];
+    apu.vocal(patterns[Math.floor(Math.random() * patterns.length)]);
+    apu.sfx('sfxNoise', decay(0.06, 0.5, 0.45, 8, 0.02), 2);               // the breath behind it
+  },
   creak() {
     apu.sfx('sfxPulse', Array.from({ length: 40 }, (_, i) => [70 + 30 * Math.sin(i * 0.7) + Math.random() * 25, 0.02, 0.8 - i * 0.012]), 3, { duty: 0.125 });
     apu.sfx('sfxNoise', decay(0.05, 0.8, 0.5, 8, 0.02), 3);
@@ -1637,7 +1683,7 @@ for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
   document.addEventListener(type, readTouches, { passive: false });
 }
 // The touch buttons' pictures, in pixels: the ranger leaping (jump), a canopy
-// (chute), three shells (shoot) and a folded blanket.
+// (chute), three shells (shoot) and a folded blanket and a bundle of dynamite.
 const TOUCH_ICONS = {
   jump: [['.............ww.', '............ww..', '.....tt....ww...', '....tttt..ww....', '.....ww..ww.....', '.....wwwww......',
           '......www.......', '.....wwww.......', '....ww.www......', '...ww...ww......', '.......www......', '......ww.ww.....',
@@ -1647,7 +1693,10 @@ const TOUCH_ICONS = {
   knife: [['.pr..pr..pr.', 'prr.prr.prr.', 'prr.prr.prr.', 'prr.prr.prr.', 'prr.prr.prr.', 'prr.prr.prr.', 'prr.prr.prr.',
            'yyy.yyy.yyy.', 'ooo.ooo.ooo.'], { p: '#F08070', r: '#D02818', y: '#F0C040', o: '#A07018' }],
   blanket: [['..wwwwwwwwww..', '.wwwwwwwwwwwg.', 'wwwwwwwwwwwwgg', 'wwwwgwwwwwwwgg', 'gggggggggggggg', 'wwwwwwwwwwwwwg',
-             'wwwwwwwwwwwwgg', 'wwwwwwwwwwwwgg', 'gggggggggggggg', 'wwwwwwwwwwwwwg', 'wwwwwwwwwwwwgg', '.gggggggggggg.'], { w: '#ECEAE2', g: '#9C9890' }]
+             'wwwwwwwwwwwwgg', 'wwwwwwwwwwwwgg', 'gggggggggggggg', 'wwwwwwwwwwwwwg', 'wwwwwwwwwwwwgg', '.gggggggggggg.'], { w: '#ECEAE2', g: '#9C9890' }],
+  tnt: [['.........y.', '........yoy', '.........y.', '........k..', '.......k...', '....kk.....', 'TttTttTtt..', 'RrdRrdRrd..',
+         'RrdRrdRrd..', 'bbbbbbbbb..', 'RrdRrdRrd..', 'RrdRrdRrd..', 'RrdRrdRrd..', 'bbbbbbbbb..', 'RrdRrdRrd..', 'TttTttTtt..'],
+        { R: '#F45038', r: '#CC2818', d: '#7A1008', T: '#ECD4A4', t: '#BC9C6C', b: '#A8A8A8', k: '#B08860', y: '#FFE060', o: '#FFFFFF' }]
 };
 for (const [key, [rows, ink]] of Object.entries(TOUCH_ICONS)) {
   const c = document.createElement('canvas');
@@ -2327,14 +2376,18 @@ function launchFireball() {
   const speed = s;                       // gravity goes up with the square, so the whole lob plays out faster
   const t = burning[Math.floor(Math.random() * burning.length)];
   const x0 = t.x, y0 = t.base - t.h * 0.75;
-  // Most are aimed at the ranger, the rest anywhere on the roof.
-  const aimed = Math.random() < FIREBALL_AIM;
-  const tx = aimed ? player.x + (Math.random() - 0.5) * 12 : TOWER_X + (Math.random() * 2 - 1) * ROOF_HALF;
-  const ty = (aimed && player.state !== 'roof' ? player.y : ROOF_Y) - 2 - Math.random() * 10;
+  // Some are aimed at the ranger; of the rest, some come in low and flat at
+  // the near leg of the tower, and the others land anywhere on the roof.
+  const aimed = Math.random() < FIREBALL_AIM, atLeg = !aimed && !collapse && Math.random() < FIREBALL_AT_LEGS;
+  const side = Math.sign(x0 - TOWER_X) || 1, legY = CABIN_BOTTOM + 12 + Math.random() * (GROUND_Y - CABIN_BOTTOM - 22);
+  const tx = aimed ? player.x + (Math.random() - 0.5) * 12 : atLeg ? TOWER_X + side * legSpread(legY) : TOWER_X + (Math.random() * 2 - 1) * ROOF_HALF;
+  const ty = atLeg ? legY : (aimed && player.state !== 'roof' ? player.y : ROOF_Y) - 2 - Math.random() * 10;
   // A lob: up to a peak well above the target, then down onto it steeply, so it
   // lands on the roof rather than flying flat into the side of the tower.
   const g = FIREBALL_GRAVITY * speed * speed;
-  const peak = Math.max(3, ty - 18 - Math.random() * 20);
+  const peak = atLeg ? Math.max(DECK_Y + 8, Math.min(y0, ty) - 8 - Math.random() * 16)   // kept under the deck
+                     : Math.max(3, ty - 18 - Math.random() * 20);
+  if (peak > Math.min(y0, ty) - 2) return;          // no lob possible from there
   const up = Math.sqrt(2 * (y0 - peak) / g), down = Math.sqrt(2 * (ty - peak) / g);
   fireballs.push({ x: x0, y: y0, g, r: FIREBALL_RADIUS * FIREBALL_SIZE, vx: (tx - x0) / (up + down),
                    vy: -g * up, side: 0 });
@@ -2392,7 +2445,7 @@ function struck(dir, power) {
 //   swipe:  claws or teeth at close range       bite:   a low strike; jump it
 //   lunge:  a leap from a distance; duck it      charge: a run across the roof; jump it
 const SPECIES = {
-  bear:      { name: 'THE BEAR', hearts: 10, walk: 0.9, climb: 0.6, roof: 0.6, attack: 'swipe', reach: 17, windup: 6, cool: 28, power: 6, sound: 'roar', climbs: true, color: BROWN },
+  bear:      { name: 'THE BEAR', hearts: 10, walk: 0.9, climb: 0.6, roof: 0.6, attack: 'swipe', reach: 14, windup: 6, cool: 28, power: 6, sound: 'maw', climbs: true, color: BROWN },
   wolverine: { name: 'THE WOLVERINE', hearts: 5, walk: 1.4, climb: 1.1, roof: 1.1, attack: 'swipe', reach: 8, windup: 3, cool: 9, power: 3, stun: 0.4, sound: 'growl', color: TAN },
   wolf:      { name: 'A WOLF', hearts: 4, walk: 1.7, climb: 0.8, roof: 0.9, attack: 'lunge', keep: 22, windup: 7, cool: 30, power: 5, leap: 2.7, sound: 'howl', color: LGREY },
   snake:     { name: 'A RATTLER', hearts: 1, walk: 0.7, climb: 0.55, roof: 0.6, attack: 'bite', reach: 11, windup: 9, cool: 22, sound: 'rattle', climbs: true, color: TAN },
@@ -2948,6 +3001,10 @@ function updateAnimals() {
     if (a.invulnerable > 0) a.invulnerable--;
     if (a.kind === 'eagle') updateEagle(a); else updateBeast(a);
     if (a.dead) continue;
+    if (a.kind === 'bear') {               // and a bear bawls now and then
+      if (a.voiceT === undefined) a.voiceT = secs([2, 5]);
+      if (--a.voiceT <= 0 && ALIVE.includes(player.state)) { speaker.maw(); a.voiceT = secs([6, 12]); }
+    }
     if (a.kind === 'sasquatch') {
       // Now and then it yips and grunts to itself.
       if (a.voiceT === undefined) a.voiceT = secs([1, 3]);
@@ -3816,8 +3873,9 @@ function tick() {
 
   // The tower slowly catching: every fire grows, and big ones spread.
   for (const f of towerFires) {
-    f.s = Math.min(1, f.s + TOWER_FIRE_GROWTH);
-    if (f.s > 0.5 && Math.random() < TOWER_FIRE_SPREAD) spreadTowerFire(f);
+    const k = onLeg(f) ? LEG_FLAMMABLE : 1;
+    f.s = Math.min(1, f.s + TOWER_FIRE_GROWTH * k);
+    if (f.s > 0.5 && Math.random() < TOWER_FIRE_SPREAD * k) spreadTowerFire(f);
     if (Math.random() < 0.04) sparks(f.x, f.y - fireSize(f).h, 1, 0.6, 6);
   }
   // A leg more than half in flames brings the whole tower down, that way.
@@ -4101,7 +4159,7 @@ function tick() {
       burnChute(drops.find(s => s.chute && overlaps(ball, { x0: s.x - 5, x1: s.x + 5, y0: s.y - 14, y1: s.y - 6 })));
       fb.gone = true;
     } else if (onRoof || onDeck || onCabin || onLegs) {
-      if (Math.random() < FIREBALL_IGNITES) {
+      if (Math.random() < FIREBALL_IGNITES * (onLegs && !onCabin ? LEG_FLAMMABLE : 1)) {
         if (onRoof) addTowerFire(Math.max(TOWER_X - ROOF_HALF + 1, Math.min(TOWER_X + ROOF_HALF - 1, fb.x)), ROOF_Y - 1, true);
         else if (onDeck) addTowerFire(fb.x, DECK_Y - 1, true);
         else addTowerFire(fb.x, fb.y, false);
@@ -4685,7 +4743,7 @@ function loop(now) {
   let ticked = false;
   readPad();
   while (owed >= TICK) { tick(); owed -= TICK; ticked = true; }
-  if (ticked) { draw(); animateStick(); }
+  if (ticked) { draw(); animateStick(); showHint(); }
   requestAnimationFrame(loop);
 }
 respawn();
@@ -4707,6 +4765,31 @@ for (const type of ['pointerdown', 'pointerup', 'mousedown', 'click', 'touchstar
   }, { capture: true, passive: true });
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && apu.ctx) apu.ctx.resume(); });
+// Full screen on phones and tablets: asked for on the first touch (browsers
+// only allow it in answer to one), and again after leaving it, then held
+// sideways where the browser lets a page do that. iPhone Safari has no full
+// screen for pages, so there a note on the title says how to get the same from
+// the Home Screen; opened from there, the game has the whole screen already.
+const standalone = navigator.standalone || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+const root = document.documentElement;
+const goFull = root.requestFullscreen ? o => root.requestFullscreen(o) : root.webkitRequestFullscreen ? () => root.webkitRequestFullscreen() : null;
+const isFull = () => document.fullscreenElement || document.webkitFullscreenElement;
+const needsHint = isTouch && !standalone && !goFull && /iPhone|iPod|iPad|Macintosh/.test(navigator.userAgent);
+if (isTouch && goFull && !standalone) {
+  addEventListener('touchend', () => {
+    if (isFull()) return;
+    try {
+      const p = goFull({ navigationUI: 'hide' });
+      if (p && p.then) p.then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {}), () => {});
+    } catch (err) { /* refused, as in a frame that doesn't allow it */ }
+  }, { capture: true, passive: true });
+  for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(ev, () => setTimeout(fitScreen, 100));
+}
+let hintShown = false;
+function showHint() {                   // on the title only
+  const on = needsHint && title;
+  if (on !== hintShown) document.body.classList.toggle('hint', hintShown = on);
+}
 </script>
 </body>
 </html>
