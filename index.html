@@ -167,6 +167,8 @@ const RADIO_EVERY = [10, 20], DOUSE_SHARE = 0.25, PLANE_SPEED = 3.2, PLANE_Y = 2
 const RADIO_X = TOWER_X + 22, TOWER_ABLAZE = 0.1;
 // TNT: two sticks a life. Lobbed a little way ahead, they go off 3 s later.
 const TNT_STICKS = 2, TNT_FUSE = Math.round(3 * 18.2), TNT_LOB = [1.3, -1.8];
+const SHOCK_COST = 0.5;                // hearts a drum's blast costs, anywhere its shockwave reaches
+const TNT_BLAST = DRUM_BLAST * 1.5;    // and nothing inside it survives
 // The shotgun: ten shells a level, seven pellets a shot. Every second pellet that lands costs a heart.
 const AMMO_GIVES = 6;
 // Boxes of shells turn up on the deck, under the two windows.
@@ -594,6 +596,11 @@ const treeBurning = t => t.litAt !== null && clock - t.litAt < BURN_TICKS;
 
 function drawTree(t) {
   const { x, base, h, solid } = t;
+  if (t.blown) {                        // a splintered stump
+    rect(x - 1, base - 4, 3, 4, DBROWN);
+    plot(x - 1, base - 6, TAN); plot(x - 1, base - 5, TAN); plot(x + 1, base - 5, BROWN); plot(x + 1, base - 7, TAN); plot(x + 1, base - 6, BROWN);
+    return;
+  }
   const trunk = 4, tiers = 3, top = base - h, leaf = h - trunk;
   const burning = treeBurning(t);
   const charred = t.litAt !== null && clock - t.litAt >= BURN_TICKS * 0.7;
@@ -1225,6 +1232,10 @@ const speaker = {
   boom() {
     apu.sfx('sfxNoise', decay(0.35, 1.0, 1, 20, 0.012), 3);
     apu.sfx('sfxPulse', jitter(40, 110, 30, 0.02, 0.8), 3, { duty: 0.125 });
+  },
+  tnt() {                              // a crack, then a long deep roll
+    apu.sfx('sfxNoise', [[1, 0.03, 1], ...decay(0.3, 2.0, 1, 34, 0.006)], 4);
+    apu.sfx('sfxPulse', [[190, 0.02, 1], ...sweep(120, 28, 0.35, 1, 10), ...jitter(26, 60, 36, 0.03, 0.9)], 4, { duty: 0.5 });
   },
   splat() {
     apu.sfx('sfxNoise', decay(0.45, 0.55, 1, 14, 0.02), 3);
@@ -1941,7 +1952,7 @@ function respawn() {
   lit = 0;
   cleared = 0;
   banner = { text: levelName(), c: YELLOW, ticks: 70 };
-  for (const t of trees) t.litAt = null;
+  for (const t of trees) { t.litAt = null; t.blown = false; }
   // The fire starts at the far edges and closes in on the tower, roughly.
   igniteOrder = trees.map(t => ({ t, d: Math.abs(t.x - TOWER_X) + Math.random() * 70 }))
     .sort((a, b) => b.d - a.d).map(o => o.t);
@@ -2065,13 +2076,13 @@ function landFromFall(ground = groundAt(player.x), state = 'ground') {
   if (state === 'ground') reachedGround();
 }
 
-function hit(dir, src = 'fire') {
+function hit(dir, src = 'fire', cost = 1) {
   if (god) return;
   // A full-body blaze, Dhalsim style: the ranger is engulfed, stunned and knocked back.
   const p = player;
   if (p.invulnerable > 0) return;
   noteHarm(src);
-  p.burns++;
+  p.burns += cost;
   if (p.burns >= MAX_BURNS) return explode();
   p.blaze = BLAZE_TICKS;
   p.invulnerable = INVULNERABLE_TICKS;
@@ -2092,6 +2103,18 @@ function hit(dir, src = 'fire') {
     p.kx = dir * 1.8;
     p.jumps = 2;
   }
+}
+
+// The shockwave of a fuel drum, felt beyond its fireball: half a heart, but no blaze.
+function jolt() {
+  const p = player;
+  if (god || p.invulnerable > 0) return;
+  noteHarm('blast');
+  p.burns += SHOCK_COST;
+  if (p.burns >= MAX_BURNS) return explode();
+  p.invulnerable = INVULNERABLE_TICKS;
+  speaker.thud();
+  rumble(200, 0.7, 0.5);
 }
 
 // Fires on the tower. "roof" ones burn on a floor (the roof or the deck); the rest on the cabin walls and the legs.
@@ -3063,7 +3086,100 @@ function lightDrum(d, fuse = DRUM_FUSE) {
   d.fuse = fuse;
 }
 
+// Bits of whatever was just blown up: chunks that fly, fall and stain the ground.
+function gibs(x, y, cols, n = 40, speed = 6) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, v = 1 + Math.random() * speed;
+    bits.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 2.5, c: cols[i % cols.length], size: i % 9 === 0 ? 3 : i % 3 === 0 ? 2 : 1 });
+  }
+}
+// A tree blown to splinters: only a stump is left, and it can't burn again.
+function shatterTree(t) {
+  t.blown = true;
+  t.litAt = null;
+  const i = igniteOrder.indexOf(t);
+  if (i >= 0) igniteOrder.splice(i, 1);
+  if (i >= 0 && i < lit) { lit--; fireFront = Math.max(0, fireFront - 1); }
+  gibs(t.x, t.base - t.h * 0.4, [BROWN, TAN, GREEN, DBROWN, LGREEN], 30, 5);
+}
+// A stick of TNT. Everything in reach goes to pieces: animals whatever hearts
+// they have left, trees, drums, crates, rocks, fireballs, and the ranger too if
+// they're close in. Only the tower, its radio and the rescue truck stand it.
+function blowUpTnt(d) {
+  d.gone = true;
+  const cx = d.x, cy = d.y - 3, R = TNT_BLAST;
+  blasts.push({ x: cx, y: cy, t: 0, life: 13, big: true });
+  shake = 18;
+  speaker.tnt();
+  rumble(700, 1, 1);
+  for (let i = 0; i < 110; i++) {                     // fire
+    const a = Math.random() * Math.PI * 2, v = 1 + Math.random() * 6;
+    bits.push({ x: cx, y: cy, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 1.5, c: i % 4 ? flicker() : PALEY, size: i % 4 ? 1 : 2, life: 7 + Math.floor(Math.random() * 12) });
+  }
+  for (let i = 0; i < 45; i++) {                      // and a column of smoke
+    bits.push({ x: cx + (Math.random() - 0.5) * R, y: cy - Math.random() * 14, vx: (Math.random() - 0.5) * 0.7, vy: -1.6 - Math.random() * 1.6,
+                c: [DGREY, GREY, LGREY][i % 3], size: i % 3 ? 2 : 3, life: 18 + Math.floor(Math.random() * 18) });
+  }
+  const near = (x, y, r = R) => Math.hypot(x - cx, y - cy) < r;
+  const nearBox = b => near(Math.max(b.x0, Math.min(b.x1, cx)), Math.max(b.y0, Math.min(b.y1, cy)));
+  const away = x => Math.sign(x - cx) || (Math.random() < 0.5 ? -1 : 1);
+
+  for (const a of animals) {
+    if (a.dead || !nearBox(animalBox(a))) continue;
+    a.invulnerable = 0;
+    a.hearts = 1;
+    hurtAnimal(a, away(a.x), false);
+    gibs(a.x, a.y - 5, [RED, DRED, SPECIES[a.kind].color, RED, PALEY], 60, 7);
+  }
+  for (const t of trees) if (!t.blown && nearBox({ x0: t.x, x1: t.x, y0: t.base - t.h, y1: t.base })) shatterTree(t);
+  for (const o of drums) {                            // drums, and the other stick, go up at once
+    if (o.gone || !near(o.x, o.y - 4, R * 1.2)) continue;
+    o.vx += away(o.x) * 2.5;
+    o.vy = -3;
+    lightDrum(o, 2 + Math.floor(Math.random() * 4));
+  }
+  for (const s of drops) {
+    if (s.gone || !near(s.x, s.y - 4)) continue;
+    s.gone = true;
+    gibs(s.x, s.y - 4, s.kind === 'drum' ? [RED, DRED, GREY] : [TAN, BROWN, WHITE, RED], 24, 5);
+  }
+  shellBoxes = shellBoxes.filter(b => {
+    if (!near(b.x, DECK_Y - 3)) return true;
+    gibs(b.x, DECK_Y - 3, [RED, TAN, BROWN], 16, 4);
+    return false;
+  });
+  for (const k of rocks) if (!k.gone && near(k.x, k.y)) smashRock(k);
+  fireballs = fireballs.filter(fb => !near(fb.x, fb.y));   // blown out like candles
+  for (let i = 0; i < 6; i++) {
+    fireballs.push({ x: cx, y: cy - 2, vx: (Math.random() - 0.5) * 5, vy: -2.5 - Math.random() * 2,
+                     g: FIREBALL_GRAVITY * 1.5, r: 1.5, side: 0, spray: true, cleared: true });
+  }
+  const floor = d.y <= ROOF_Y && overRoof(d.x) ? ROOF_Y : d.y <= DECK_Y && overDeck(d.x) ? DECK_Y : 0;
+  if (floor && !collapse) for (const o of [-6, 0, 6]) if (floor === ROOF_Y ? overRoof(cx + o) : overDeck(cx + o)) addTowerFire(cx + o, floor - 1, true);
+  if (!floor) {                                       // a scorched crater
+    for (let i = -14; i <= 14; i++) for (let j = 0; j < 3; j++) if (Math.random() < 0.9 - Math.abs(i) / 20 - j * 0.15) stain(cx + i, groundAt(cx + i) + j, (i + j) % 3 ? BLACK : DGREY);
+  }
+
+  const p = player;
+  if (!ALIVE.includes(p.state) || !near(p.x, p.y - 6, R * 1.3)) return;
+  if (near(p.x, p.y - 6, R * 0.6) && !god) {
+    noteHarm('death:blast');
+    explode();
+    gibs(p.x, p.y - 6, [RED, DRED, TAN, RED, GREEN], 60, 7);
+    return;
+  }
+  const dir = away(p.x);
+  if (near(p.x, p.y - 6)) hit(dir, 'blast');
+  if (onFloor(p.state)) {
+    p.air = true;
+    p.vy = -4;
+    p.kx = dir * 3.2;
+    p.jumps = 2;
+  }
+}
+
 function blowUp(d) {
+  if (d.tnt) return blowUpTnt(d);
   d.gone = true;
   const cx = d.x, cy = d.y - 4;
   blasts.push({ x: cx, y: cy, t: 0 });
@@ -3095,7 +3211,8 @@ function blowUp(d) {
   const p = player;                                    // the ranger had better not be standing next to it
   if (ALIVE.includes(p.state) && near(p.x, p.y - 6, DRUM_BLAST * 1.3)) {
     const dir = away(p.x);
-    if (near(p.x, p.y - 6, DRUM_BLAST * 0.7)) hit(dir, 'blast');
+    if (near(p.x, p.y - 6, DRUM_BLAST * 0.7)) hit(dir, 'blast', SHOCK_COST);
+    else jolt();
     if (onFloor(p.state)) {
       p.air = true;
       p.vy = -3.2;
@@ -3347,10 +3464,11 @@ function updateDrops() {
     // The ranger grabs a first-aid kit by touching it, even in midair, unless already at full hearts.
     if (s.kind === 'aid' && !s.gone && ALIVE.includes(p.state) && p.burns > 0 && overlaps(aidBox(s), playerBox())) {
       s.gone = true;
-      p.burns--;
+      const half = p.burns < 1;
+      p.burns = Math.max(0, p.burns - 1);
       speaker.heal();
       sparks(s.x, s.y - 3, 12, 1.2, 6);
-      banner = { text: '+1 HEART', c: PINK, ticks: 30 };
+      banner = { text: half ? '+HALF A HEART' : '+1 HEART', c: PINK, ticks: 30 };
     }
     if (s.x < -10 || s.x > W + 10) s.gone = true;
   }
@@ -3423,7 +3541,7 @@ function throwBlanket() {
 }
 // TNT: T (or RB, or the TNT button) lobs a lit stick a little way ahead. It
 // moves like a fuel drum (it can be kicked, and shooting it sets it off) and
-// goes off 3 s later with a drum's blast.
+// goes off 3 s later (blowUpTnt).
 function dropTnt() {
   const p = player;
   if (!tapped.tnt || !ALIVE.includes(p.state) || p.blaze > 0) return;
@@ -3862,7 +3980,7 @@ function tick() {
   if (started && alive) {
     clock++;
     fireFront = Math.min(trees.length, fireFront + trees.length * BURN_PER_MIN / TICKS_PER_MIN);
-    while (lit < Math.min(trees.length, 1 + Math.floor(fireFront))) igniteOrder[lit++].litAt = clock;
+    while (lit < Math.min(igniteOrder.length, 1 + Math.floor(fireFront))) igniteOrder[lit++].litAt = clock;
     // Fireballs in proportion to how much of the forest is burning right now.
     const burning = trees.filter(treeBurning).length / trees.length;
     if (Math.random() < FIREBALL_RATE * burning * levelScale()) launchFireball();
@@ -4082,7 +4200,7 @@ function tick() {
   updatePellets();
   updateRocks();
   for (const b of blasts) b.t++;
-  blasts = blasts.filter(b => b.t < 8);
+  blasts = blasts.filter(b => b.t < (b.life || 8));
   if (shake > 0) shake--;
 
   // Fire touching the ranger: tower flames and burning trees.
@@ -4607,12 +4725,23 @@ function drawDrop(s) {
 }
 
 function drawBlast(b) {
-  const r = 3 + b.t * 3.2;
+  const life = b.life || 8;
+  const r = b.big ? TNT_BLAST * (1 - Math.pow(1 - (b.t + 1) / life, 2.2)) : 3 + b.t * 3.2;   // TNT bursts out fast, then slows
+  if (b.big) {                                          // a churning fireball, cooling and tearing apart as it goes
+    const k = Math.max(0, b.t) / life;
+    for (let y = -Math.ceil(r); y <= r; y++) for (let x = -Math.ceil(r); x <= r; x++) {
+      const q = Math.hypot(x, y) / r + (Math.random() - 0.5) * 0.16;
+      if (q > 1 || Math.random() < (k - 0.35) * 1.5) continue;
+      const heat = q * 0.75 + k * 0.7;
+      plot(b.x + x, b.y + y, b.t < 1 ? WHITE : heat < 0.4 ? PALEY : heat < 0.62 ? YELLOW : heat < 0.9 ? ORANGE : heat < 1.12 ? RED : DGREY);
+    }
+    return;
+  }
   for (let a = 0; a < 48; a++) {
     const ang = a / 48 * Math.PI * 2;
     for (let k = 0; k < (b.t < 3 ? r : 2); k++) {
       const rr = r - k;
-      plot(b.x + Math.cos(ang) * rr, b.y + Math.sin(ang) * rr * 0.8, b.t < 2 ? (k < r * 0.4 ? PALEY : YELLOW) : flame(Math.min(0.99, b.t / 8 + k / r * 0.3)));
+      plot(b.x + Math.cos(ang) * rr, b.y + Math.sin(ang) * rr * 0.8, b.t < 2 ? (k < r * 0.4 ? PALEY : YELLOW) : flame(Math.min(0.99, b.t / life + k / r * 0.3)));
     }
   }
 }
@@ -4661,8 +4790,8 @@ function drawHud() {
   for (const shadow of [true, false]) {
     const o = shadow ? 1 : 0;
     for (let k = 0; k < MAX_BURNS; k++) {
-      const full = k < left;
       for (let j = 0; j < 5; j++) for (let i = 0; i < 5; i++) {
+        const full = k + (i < 3 ? 0 : 0.5) < left;       // half a heart keeps its left side
         if (!(HEART[j] & (16 >> i)) || !(full || shadow || (i + j) % 2 === 0)) continue;
         plot(hx + k * 7 + i + o, 4 + j + o, shadow ? BLACK : full ? (j === 1 && i === 1 ? PINK : RED) : GREY);
       }
