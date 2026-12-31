@@ -171,9 +171,11 @@ const SHOCK_COST = 0.5;                // hearts a drum's blast costs, anywhere 
 const TNT_BLAST = DRUM_BLAST * 1.5;    // and nothing inside it survives
 // The shotgun: ten shells a level, seven pellets a shot. Every second pellet that lands costs a heart.
 const AMMO_GIVES = 6;
-// The scout lives in the cabin, behind the door on the left. Down to three shells, the ranger gets a fresh box from him.
-const DOOR_X = TOWER_X - 10, LOW_SHELLS = 3, SCOUT_SPEED = 2.2, SCOUT_SINK = 1.3;
-const RADIO_LEAD = 26;                 // he sets out this many ticks early, so the radio goes green on time
+// The scout lives in the cabin and comes and goes by a side door in its left wall. At four shells a fresh
+// box is set down just outside it; with none left, one is thrown, and often badly.
+const DOOR_X = TOWER_X - 17, DROP_X = TOWER_X - 21, THROW_X = TOWER_X - 26;
+const LOW_SHELLS = 4, GOOD_THROW = 0.35, THROWN_LASTS = Math.round(15 * 18.2), SCOUT_SPEED = 2.2, SCOUT_SINK = 1.3;
+const RADIO_LEAD = 30;                 // the scout sets out this many ticks early, so the radio goes green on time
 const SHELLS = 10, PELLETS = 7, PELLET_SPEED = 6, PELLET_LIFE = 12, SPREAD = 0.16, GUN_COOLDOWN = 10, GUN_TICKS = 5;
 const BLAZE_TICKS = 18, INVULNERABLE_TICKS = 45;
 const TOWER_FIRE_GROWTH = 0.0006;      // per tick: a fresh fire takes over a minute to reach full size
@@ -758,14 +760,8 @@ function drawTowerStatic() {
   rect(TOWER_X - 15, ROOF_Y + 3, 31, 18, BRICK);
   for (let y = ROOF_Y + 5; y < ROOF_Y + 21; y += 3) line(TOWER_X - 15, y, TOWER_X + 15, y, RUST);   // siding
   line(TOWER_X + 15, ROOF_Y + 3, TOWER_X + 15, ROOF_Y + 20, DBROWN);
-  rect(DOOR_X - 4, ROOF_Y + 5, 8, 16, DBROWN);                    // the scout's door, left of the ladder, with a pane of glass
-  rect(DOOR_X - 3, ROOF_Y + 6, 6, 15, BROWN);
-  line(DOOR_X - 3, ROOF_Y + 6, DOOR_X - 3, ROOF_Y + 20, TAN);
-  rect(DOOR_X - 1, ROOF_Y + 8, 3, 4, YELLOW);
-  line(DOOR_X - 1, ROOF_Y + 8, DOOR_X + 1, ROOF_Y + 8, PALEY);
-  plot(DOOR_X + 1, ROOF_Y + 14, YELLOW);
-  {                                       // and a window on the right
-    const wx = TOWER_X + 5;
+  for (let i = 0; i < 3; i += 2) {        // two windows; the ladder runs up between them
+    const wx = TOWER_X - 13 + i * 9;
     rect(wx, ROOF_Y + 6, 8, 7, DBROWN);
     rect(wx + 1, ROOF_Y + 7, 6, 5, PALEY);
     rect(wx + 1, ROOF_Y + 10, 6, 2, YELLOW);
@@ -1892,7 +1888,7 @@ document.addEventListener('visibilitychange', () => {
 
 // ---------------------------------------------------------------- game
 let player, bits, fireballs, clock, lit, igniteOrder, cleared, banner, towerFires, truck, animals, spawned, rings;
-let rocks = [], eagleWait = 0, eaglesDown = 0, collapse = null, scout = null, shellBox = null;
+let rocks = [], eagleWait = 0, eaglesDown = 0, collapse = null, scout = null, shellBoxes = [];
 const EAGLES_MAX = 4, EAGLE_GAP = 5;           // eagles in the sky at once; seconds between new ones
 // Fewer as they're shot down: no more than 3 after 5 kills, 2 after 10, and none at all after 15.
 const eagleCap = () => (eaglesDown >= 15 ? 0 : eaglesDown >= 10 ? 2 : eaglesDown >= 5 ? 3 : EAGLES_MAX);
@@ -2008,7 +2004,7 @@ function respawn() {
   eaglesDown = 0;
   collapse = null;
   scout = { state: 'in', job: null, x: DOOR_X, y: DECK_Y, vx: 0, vy: 0, facing: 1, t: 0, doorT: 0, running: false };
-  shellBox = null;
+  shellBoxes = [];
   nextAid = secs(AID_EVERY);
   nextDrum = secs(DRUM_DROP_EVERY);
   nextRadio = secs(RADIO_EVERY);
@@ -3291,6 +3287,11 @@ function blowUpTnt(d) {
     s.gone = true;
     gibs(s.x, s.y - 4, s.kind === 'drum' ? [RED, DRED, GREY] : [TAN, BROWN, WHITE, RED], 24, 5);
   }
+  shellBoxes = shellBoxes.filter(b => {
+    if (!near(b.x, b.y - 3)) return true;
+    gibs(b.x, b.y - 3, [RED, TAN, BROWN], 16, 4);
+    return false;
+  });
   for (const k of rocks) if (!k.gone && near(k.x, k.y)) smashRock(k);
   fireballs = fireballs.filter(fb => !near(fb.x, fb.y));   // blown out like candles
   for (let i = 0; i < 6; i++) {
@@ -3524,7 +3525,7 @@ function burnChute(s) {
 const aidBox = s => ({ x0: s.x - 3, x1: s.x + 3, y0: s.y - 5, y1: s.y });
 
 // The radio on the deck: it waits for the scout to tune it in, then stays live
-// (green) until the ranger gets to it. Once he's in the truck it's dead.
+// (green) until the ranger gets to it. Once the scout is in the truck it's dead.
 function updateRadio() {
   const p = player;
   if (collapse) return;
@@ -3543,35 +3544,68 @@ function updateRadio() {
   }
 }
 
-// The scout. He waits in the cabin and runs out of the door to throw the ranger
-// a box of shells when they're low, or to tune the radio in. When the truck
-// comes he runs out for good: off the deck, down on a parachute and into the
-// back of it, and the ranger can't leave without him. Nothing can hurt him.
+// The scout waits in the cabin and runs out of the side door to bring shells or
+// to tune the radio in. When the truck comes the scout runs out for good: off
+// the deck, down on a parachute and into the back of it, and the ranger can't
+// leave without them. Nothing can hurt the scout.
 //   in > out (job: shells, radio, home, leave) > jump > chute > ground > hop > aboard
-const wantsShells = () => ALIVE.includes(player.state) && player.shells <= LOW_SHELLS && !shellBox;
-function throwShells() {
-  const s = scout;
-  s.facing = Math.sign(player.x - s.x) || s.facing;
-  s.throwT = 6;
-  shellBox = { x0: s.x, y0: s.y - 8, x: s.x, y: s.y - 8, t: 0, T: 8 + Math.round(Math.hypot(player.x - s.x, player.y - s.y) / 7) };
-  speaker.swish();
+// Boxes of shells: { x, y, vx, vy, landed, thrown, to, t }. One set down by the
+// door waits there; a thrown one lies where it fell for a while, then is lost.
+const doorBox = () => shellBoxes.find(b => !b.thrown);
+const wantsDrop = () => ALIVE.includes(player.state) && player.shells > 0 && player.shells <= LOW_SHELLS && !shellBoxes.length;
+const wantsThrow = () => ALIVE.includes(player.state) && player.shells <= 0 && !shellBoxes.some(b => b.thrown) &&
+                         !(player.state === 'deck' && doorBox());      // it's only a few steps away
+function dropShells() {
+  shellBoxes.push({ x: DROP_X, y: DECK_Y, vx: 0, vy: 0, landed: true, thrown: false, to: 'deck', t: 0 });
+  speaker.land();
+  banner = { text: 'SHELLS BY THE DOOR', c: YELLOW, ticks: 30 };
 }
-function updateShellBox() {
-  const b = shellBox, p = player;
-  if (!b) return;
-  if (!ALIVE.includes(p.state)) { shellBox = null; return; }
-  const k = ++b.t / b.T;                              // it always finds the ranger, wherever they've got to
-  b.x = b.x0 + (p.x - b.x0) * k;
-  b.y = b.y0 + (p.y - 5 - b.y0) * k - Math.sin(k * Math.PI) * 12;
-  if (k < 1) return;
-  shellBox = null;
-  const got = SHELLS - p.shells;
-  p.shells = SHELLS;
-  speaker.reload();
-  if (got) banner = { text: '+' + got + ' SHELLS', c: YELLOW, ticks: 30 };
+const BOX_GRAVITY = 0.3;
+// The floor a box can land on: one thrown to the ground sails past the tower, one to the deck past the roof.
+const boxFloor = (b, y) => (b.to === 'ground' ? groundAt(b.x) : b.to === 'deck' ? floorUnder(b.x, Math.max(y, ROOF_Y + 1)) : floorUnder(b.x, y));
+function throwShells() {
+  const s = scout, p = player;
+  shellBoxes = shellBoxes.filter(b => b.thrown);       // the one by the door, if it's still there, is the one thrown
+  const tower = p.state === 'roof' || p.state === 'deck', side = Math.random() < 0.5 ? -1 : 1;
+  // About one in three is right on target. The rest land well short, long or wide.
+  const off = Math.random() < GOOD_THROW ? Math.random() * 3 : tower ? 10 + Math.random() * 22 : 18 + Math.random() * 45;
+  const x0 = s.x, y0 = s.y - 7, x = Math.max(8, Math.min(W - 9, p.x + side * off));
+  const y = tower ? floorUnder(p.x, p.y) : p.state === 'ground' ? groundAt(x) : p.y;
+  const T = Math.round(18 + Math.hypot(x - x0, y - y0) / 6);
+  shellBoxes.push({ x: x0, y: y0, vx: (x - x0) / T, vy: (y - y0) / T - 0.5 * BOX_GRAVITY * T, landed: false, thrown: true, to: tower ? p.state : 'ground', t: 0 });
+  s.facing = Math.sign(x - x0) || s.facing;
+  s.throwT = 6;
+  speaker.swish();
+  banner = { text: 'CATCH!', c: YELLOW, ticks: 20 };
+}
+function updateShellBoxes() {
+  const p = player;
+  for (const b of shellBoxes) {
+    b.t++;
+    if (b.landed && b.y < boxFloor(b, b.y) - 1) b.landed = false;                 // the tower went from under it
+    if (!b.landed) {
+      b.vy += BOX_GRAVITY;
+      b.x += b.vx;
+      b.y += b.vy;
+      const under = boxFloor(b, b.y - b.vy);
+      if (b.vy > 0 && b.y >= under) {
+        b.y = under;
+        b.landed = true;
+        b.t = 0;
+        speaker.land();
+        for (let i = 0; i < 4; i++) bits.push({ x: b.x, y: b.y - 1, vx: (Math.random() - 0.5) * 2, vy: -0.6 - Math.random(), c: i % 2 ? TAN : DBROWN, size: 1, life: 6 });
+      }
+    } else if (b.thrown && b.t > THROWN_LASTS) b.gone = true;
+    if (b.gone || !ALIVE.includes(p.state) || p.shells >= SHELLS || !overlaps({ x0: b.x - 3, x1: b.x + 3, y0: b.y - 6, y1: b.y }, playerBox())) continue;
+    b.gone = true;
+    banner = { text: '+' + (SHELLS - p.shells) + ' SHELLS', c: YELLOW, ticks: 30 };
+    p.shells = SHELLS;
+    speaker.reload();
+  }
+  shellBoxes = shellBoxes.filter(b => !b.gone);
 }
 function nextJob() {
-  if (wantsShells()) return 'shells';
+  if (wantsDrop() || wantsThrow()) return 'shells';
   if (truck) return 'leave';
   if (!radioLive && !plane && nextRadio <= RADIO_LEAD && ALIVE.includes(player.state)) return 'radio';
   return null;
@@ -3582,8 +3616,8 @@ function updateScout() {
   s.running = false;
   if (s.doorT > 0) s.doorT--;
   if (s.throwT > 0) s.throwT--;
-  updateShellBox();
-  const run = (to, speed = SCOUT_SPEED) => {           // true once he's there
+  updateShellBoxes();
+  const run = (to, speed = SCOUT_SPEED) => {           // true once there
     const d = to - s.x;
     if (Math.abs(d) <= 0.5) return true;
     s.facing = Math.sign(d);
@@ -3605,17 +3639,14 @@ function updateScout() {
     s.y = DECK_Y;
     s.doorT = 12;
     s.workT = 0;
-    s.to = undefined;
     speaker.whistle(1320);
   } else if (s.state === 'out') {
     if (s.job === 'shells') {
-      if (s.to === undefined) {                        // a few steps out, towards the ranger
-        const side = player.x < DOOR_X ? -1 : 1;
-        s.to = DOOR_X + side * Math.max(7, Math.min(side < 0 ? 14 : 30, Math.abs(player.x - DOOR_X) - 8));
-      }
-      if (run(s.to)) {
-        if (++s.workT === 3 && wantsShells()) throwShells();
-        if (s.workT > 9) s.job = 'home';
+      const wild = wantsThrow();                       // out on the end of the deck, clear of the roof, for a throw
+      if (s.workT > 3) {
+        if (++s.workT > 9) s.job = 'home';
+      } else if (run(wild ? THROW_X : DROP_X) && ++s.workT > 3) {
+        if (wild) throwShells(); else if (wantsDrop()) dropShells();
       }
     } else if (s.job === 'radio') {
       if (run(RADIO_X - 6)) {
@@ -3636,12 +3667,12 @@ function updateScout() {
       }
     } else {                                           // back indoors, unless there's something else to do
       const job = nextJob();
-      if (job) { s.job = job; s.workT = 0; s.to = undefined; }
+      if (job) { s.job = job; s.workT = 0; }
       else if (run(DOOR_X)) { s.state = 'in'; s.doorT = 8; }
       else if (Math.abs(s.x - DOOR_X) < 8) s.doorT = Math.max(s.doorT, 4);
     }
   } else if (s.state === 'jump' || s.state === 'chute') {
-    if (wantsShells()) throwShells();                  // still looking after the ranger on the way down
+    if (wantsThrow()) throwShells();                   // still looking after the ranger on the way down
     if (s.state === 'jump') {
       s.vy += GRAVITY;
       if (s.t > 11) { s.state = 'chute'; s.t = 0; speaker.chuteOpen(); }
@@ -3654,9 +3685,9 @@ function updateScout() {
     s.y += s.vy;
     if (s.y >= groundAt(s.x)) { s.y = groundAt(s.x); s.state = 'ground'; speaker.land(); }
   } else if (s.state === 'ground') {
-    if (wantsShells()) throwShells();
+    if (wantsThrow()) throwShells();
     const parked = truck && truck.state === 'parked';
-    // He stands clear until the truck has stopped, then runs up and hops in the back.
+    // Standing clear until the truck has stopped, then runs up and hops in the back.
     if (!run(parked ? truck.x - 11 : PARK_X + 34)) s.y = groundAt(s.x);
     else if (parked) { s.state = 'hop'; s.t = 0; s.y0 = s.y; speaker.jump(); }
   } else if (s.state === 'hop') {
@@ -3674,11 +3705,16 @@ function updateScout() {
     s.facing = 1;
   }
 }
-function drawDoor() {                                  // standing open, lamplight inside, behind the railing
-  rect(DOOR_X - 3, ROOF_Y + 6, 6, 15, PALEY);
-  rect(DOOR_X - 3, ROOF_Y + 13, 6, 8, YELLOW);
-  line(DOOR_X - 4, ROOF_Y + 6, DOOR_X - 4, ROOF_Y + 20, TAN);
-  for (let x = DOOR_X - 4; x <= DOOR_X + 3; x++) for (let y = DECK_Y - 7; y < DECK_Y; y++) {
+function drawDoor() {                                  // swung out over the deck, lamplight in the doorway, behind the railing
+  const x0 = TOWER_X - 21, x1 = TOWER_X - 16, y0 = ROOF_Y + 6;
+  rect(x0, y0, x1 - x0 + 1, DECK_Y - y0, BROWN);
+  line(x0, y0, x1, y0, TAN);
+  line(x0, y0, x0, DECK_Y - 1, TAN);
+  rect(x0 + 2, y0 + 2, 3, 4, DBROWN);
+  plot(x0 + 1, y0 + 8, YELLOW);
+  line(TOWER_X - 15, y0, TOWER_X - 15, DECK_Y - 1, PALEY);
+  line(TOWER_X - 14, y0 + 9, TOWER_X - 14, DECK_Y - 1, YELLOW);
+  for (let x = x0; x <= TOWER_X - 14; x++) for (let y = DECK_Y - 7; y < DECK_Y; y++) {
     const rail = y === DECK_Y - 7, post = (x - TOWER_X + DECK_HALF) % 7 === 0;
     if (rail || post) plot(x, y, rail ? (x % 7 === 0 ? TAN : LGREY) : GREY);
   }
@@ -3696,7 +3732,7 @@ function drawScout() {
   if (s.state === 'chute') drawChute(Math.round(s.x), Math.round(s.y - 9), Math.min(0.8, (s.t + 1) / 5));
   const { rows, colours } = SCOUT[pose];
   sprite(rows, s.x, s.y - rows.length, 0, s.facing < 0, (i, j) => colours[j][i]);
-  if (s.state === 'out' && s.job === 'shells' && s.workT < 3) drawShellBox(Math.round(s.x + s.facing * 3), Math.round(s.y - 2));
+  if (s.state === 'out' && s.job === 'shells' && s.workT <= 3) drawShellBox(Math.round(s.x + s.facing * 3), Math.round(s.y - 2));
 }
 
 function updateDrops() {
@@ -4692,7 +4728,7 @@ function drawTruck(tr) {
   for (let dx = 0; dx <= 5; dx++) plot(x + dx, base(dx) - 12, dx < 3 ? (flash ? RED : DRED) : (flash ? BLUE : CYAN));
 }
 
-// A box of shells, in the scout's arms or on its way to the ranger: an open carton, red shells with brass bases standing in it.
+// A box of shells: an open carton, red shells with brass bases standing in it.
 function drawShellBox(x, y) {
   rect(x - 3, y - 3, 7, 3, DBROWN);
   line(x - 3, y - 3, x + 3, y - 3, TAN);
@@ -5128,8 +5164,8 @@ function draw() {
     if (a.carry) drawRock(a.carry, a.x, animalBox(a).y0 - 3, 0);
   }
   for (const k of rocks) drawRock(k.kind, k.x, k.y, k.spin);
+  for (const b of shellBoxes) if (!(b.thrown && b.landed && b.t > THROWN_LASTS - 70 && b.t & 2)) drawShellBox(Math.round(b.x), Math.round(b.y));   // blinks before it's lost
   drawPlayer();
-  if (shellBox) drawShellBox(Math.round(shellBox.x), Math.round(shellBox.y) + 3);
   for (const g of rings) drawRing(g);
   for (const fb of fireballs) drawFireball(fb);
   for (const b of blasts) drawBlast(b);
